@@ -1,56 +1,14 @@
-# DeepRacer PPO — Reward Specification and Curriculum Transfer
+# DeepRacer PPO — Vision-Based Racing and Curriculum Transfer
 
-Vision-based autonomous racing with PPO, trained end-to-end from stereo cameras and
-LIDAR in the AWS DeepRacer simulator. Three race types (Time-Trial, Object-Avoidance,
-Head-to-Bot) across three tracks.
+PPO trained end-to-end from stereo cameras and LIDAR in the AWS DeepRacer simulator,
+across three race types (Time-Trial, Object-Avoidance, Head-to-Bot) and three tracks.
+A shared CNN encoder reads raw pixels and range data; the policy outputs discrete
+steering/throttle actions.
 
-The most consequential result here is not a lap time. It is a reward function that
-**silently paid the agent to crash**, and what it took to find and fix it.
-
----
-
-## The reward bug
-
-The first reward function used progress *per step* as its dominant term:
-
-```python
-progress_rate = (progress / 100.0) / max(steps, 1)   # scaled ×200, clipped at 1.0
-```
-
-The intent was to reward efficient progress. The actual effect was the opposite.
-
-Progress is a percentage, so it is bounded above by 100. An agent at step `t` holding
-`p%` progress earns a per-step reward proportional to `p/t` — and with `p` bounded, that
-ratio collapses as the episode lengthens. An agent 10 steps in with 5% progress collects a
-**higher** per-step reward than one that has driven half the track.
-
-The optimal policy under this reward is to accumulate a little progress and then end the
-episode as fast as possible. The agent found it: training plateaued near **6% progress**
-and stayed there.
-
-Nothing about the training curves said "bug." Loss decreased. Entropy decayed on schedule.
-The policy was converging correctly — to the wrong objective.
-
-### The fix
-
-Replaced the ratio with **absolute** progress, plus shaping that cannot be gamed by
-terminating early:
-
-| Term | Design |
-|---|---|
-| Progress | `progress / 100` — monotone in lap completion, never rewards ending early |
-| Centerline bands | `1.0 / 0.5 / 0.1 / 1e-3` on distance from center |
-| Speed–steering match | Reward speed when steering is low; reward slowing when steering > 15° |
-| Racing line | Nearest-waypoint lookup against pre-computed inside/outside/apex labels |
-| Milestones | +2.0 once each at 25 / 50 / 75% progress; +20 lap bonus |
-| Off-track | Hard floor at `1e-3` |
-
-The milestone bonuses matter more than they look: they give the policy a reward signal for
-*partial* laps, before it has ever completed a full one. Source:
-[`configs/reward_function.py`](deepracer/configs/reward_function.py).
-
-Mean Time-Trial progress went from ~6% to **52.0%**, with 2 of 5 evaluation episodes
-completing full laps at a 21.4s mean lap time.
+Includes a documented **correction**: the reward-function diagnosis in the original
+report is wrong, and [`analysis/phase0_reward_analysis.py`](analysis/phase0_reward_analysis.py)
+is the reproducible analysis that shows why. See
+[The reward investigation](#the-reward-investigation).
 
 ---
 
@@ -96,9 +54,74 @@ The project's strict success criterion was **five consecutive 100% laps on every
 every race type. That was not met on any combination.** Lap completions were 2/5 on
 Time-Trial/wide and 1/5 on Head-to-Bot/track; every other cell completed zero.
 
-Each cell is **n = 5 episodes at a single seed**. That is enough to see a 30-point lift and
-nowhere near enough to put an interval on it. The reward-hacking result is a mechanism plus
-one reproduction, not a controlled multi-seed study.
+Each cell is **n = 5 episodes at a single seed** — enough to see a 30-point lift, nowhere
+near enough to put an interval on it.
+
+---
+
+## The reward investigation
+
+**What happened.** The first reward function used progress *per step* as its dominant term:
+
+```python
+progress_rate   = (progress / 100.0) / max(steps, 1)
+progress_reward = min(1.0, progress_rate * 200.0)      # = min(1, 2p/t)
+```
+
+Training plateaued near **6% progress** and stayed there. Replacing it with absolute
+progress (`progress / 100`) plus one-shot milestone bonuses at 25/50/75% and a lap bonus
+moved Time-Trial to 52.0%. The fix is real and reproducible; the *explanation* was not.
+
+**What the report claimed.** That the ratio "silently rewards crashing," because `p/t → 0`
+as episodes lengthen, making early termination optimal.
+
+**Why that's wrong.** For an agent progressing at a steady rate, `p` is proportional to
+`t`, so `p/t` is **constant** — an agent at step 10 with 5% progress and one at step 100
+with 50% receive identical reward. The ratio only decays once progress *stalls*. And every
+on-track reward is positive (floor `1e-3`), so ending an episode forfeits all remaining
+reward. Crashing was never optimal.
+
+**What the analysis actually found.**
+[`analysis/phase0_reward_analysis.py`](analysis/phase0_reward_analysis.py) enumerates
+hand-specified driving behaviours — fast/clean, slow/clean, crawl, idle, stall-at-6%,
+crash-early, crash-mid, zigzag — rolls each out as a sequence of reward-parameter dicts,
+and ranks them by return under both reward functions. It needs no simulator and runs in
+under a second.
+
+Under v1, the crash behaviours rank **8th and 9th of 9**. And at γ = 0.99, the discount
+actually trained with, the intended behaviour (`fast_clean`) ranks **#1 under both v1 and
+v2**. Both the report's explanation and the obvious alternative ("the rate form gives no
+gradient toward finishing") are refuted.
+
+What governs the ranking is the **discount factor**, not the reward's shape:
+
+```
+ gamma | v1 winner        fast | v2 winner        fast
+--------------------------------------------------------
+   1.0 | slow_clean          5 | slow_clean          6
+ 0.999 | slow_clean          4 | slow_clean          6
+ 0.995 | medium_clean        2 | slow_clean          3
+  0.99 | fast_clean          1 | fast_clean          1   <-- trained here
+  0.95 | fast_clean          1 | fast_clean          1
+```
+
+Both rewards rank degenerate non-finishing behaviour above competent driving as γ → 1, and
+both flip to the correct ranking between 0.995 and 0.99. Changing the progress term barely
+moves it; changing the discount decides it.
+
+**So the 6% plateau remains unexplained.** It was not reward misspecification. Remaining
+candidates: exploration failure, credit assignment through a 153,856-element observation,
+value-function fit, or training budget. Determining which requires simulator runs that
+haven't been done.
+
+*Caveat:* the v2 column above runs v2's no-racing-line fallback path, where the 30%
+racing-line term collapses onto the centreline score. Training used real racing-line data,
+so the v2 numbers are not faithful to the trained configuration. **v1 has no such caveat**,
+and v1 is where both refuted claims lived.
+
+```bash
+python analysis/phase0_reward_analysis.py    # reproduces everything above
+```
 
 ---
 
@@ -143,7 +166,7 @@ deepracer/
 │   ├── transforms.py     EncodeObservation (stereo CNN + LIDAR), frame stacking
 │   └── utils.py          env construction, seeding, eval, demo recording
 ├── configs/
-│   ├── reward_function.py       Time-Trial reward (the fixed version)
+│   ├── reward_function.py       Time-Trial reward (v2)
 │   ├── reward_function_oa.py    Object-Avoidance reward
 │   ├── reward_function_h2b.py   Head-to-Bot reward
 │   ├── racing_lines/            pre-computed apex/inside/outside waypoint labels
@@ -153,16 +176,20 @@ deepracer/
 ├── evaluations/          per-cell progress and lap-time JSON
 ├── plots/                report figures
 └── demos/                recorded episodes per race type
+analysis/
+├── phase0_reward_analysis.py   behaviour-ranking analysis (no simulator needed)
+└── reward_v1.py                the original reward, recovered from git history
 docs/
-├── report.pdf            full write-up
+├── report.pdf            original write-up — see the correction above
 ├── slides.pptx
 └── demo-video.mp4
 ```
 
 ## Running it
 
-Requires Docker (or Apptainer) and an Intel CPU — the simulator container is x86-only.
-Full environment notes in [`deepracer/SETUP.md`](deepracer/SETUP.md).
+The analysis needs nothing but Python. The training pipeline needs Docker (or Apptainer)
+and an x86 CPU — the simulator container is Intel-only. Full environment notes in
+[`deepracer/SETUP.md`](deepracer/SETUP.md).
 
 ```bash
 cd deepracer
@@ -197,3 +224,7 @@ Full presentation walkthrough: [`docs/demo-video.mp4`](docs/demo-video.mp4).
 The DeepRacer simulator harness is third-party and is not included in this repository.
 The agent architecture, reward functions, racing-line computation, curriculum
 orchestration, crash-recovery logic, and analysis are mine.
+
+`docs/report.pdf` is the original report. Its Section 3.1 diagnosis is superseded by
+[The reward investigation](#the-reward-investigation) above; the report is kept unedited
+rather than quietly revised.
