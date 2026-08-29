@@ -9,8 +9,10 @@ TensorBoard:
     tensorboard --logdir runs/
 """
 
+import os
 import time
 import yaml
+import signal
 import torch
 import torch.nn as nn
 import datetime
@@ -59,17 +61,37 @@ def tensor(x, dtype=torch.float, dev=DEVICE):
     return torch.tensor(x, dtype=dtype, device=dev)
 
 
-def run(hparams: dict = {}, pretrained_path: str = None):
+def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
     with open(HYPER_PARAMS_PATH, 'r') as f:
         default_hparams = yaml.safe_load(f)
     final_hparams = default_hparams.copy()
     final_hparams.update(hparams)
     args = munchify(final_hparams)
 
-    run_name = (
-        f"{args.environment}__{args.experiment_name}"
-        f"__{args.seed}__{int(time.time())}"
-    )
+    ckpt_dir = f'checkpoints/{args.experiment_name}'
+    full_ckpt_path = os.path.join(ckpt_dir, 'ppo_agent_full.pt')
+
+    # Full-state resume: restores agent, optimizer, step counters, and the LR
+    # anneal position, and appends to the original TensorBoard run directory,
+    # so a multi-session run is one continuous experiment rather than a
+    # warm-started restart with a silently reset schedule.
+    resume_state = None
+    if resume:
+        if pretrained_path is not None:
+            raise ValueError('--resume and --pretrained are mutually exclusive')
+        if not os.path.exists(full_ckpt_path):
+            raise FileNotFoundError(
+                f'--resume: no full checkpoint at {full_ckpt_path}'
+            )
+        resume_state = torch.load(
+            full_ckpt_path, map_location=DEVICE, weights_only=False
+        )
+        run_name = resume_state['run_name']
+    else:
+        run_name = (
+            f"{args.environment}__{args.experiment_name}"
+            f"__{args.seed}__{int(time.time())}"
+        )
     writer = SummaryWriter(f"runs/{run_name}")
     writer.add_text(
         'hyperparameters',
@@ -77,7 +99,11 @@ def run(hparams: dict = {}, pretrained_path: str = None):
         + "\n".join([f"|{k}|{v}|" for k, v in vars(args).items()])
     )
 
-    set_seed(args.seed)
+    # Re-seeding the identical seed on every resumed session would replay the
+    # same sampling sequence; offset by the resumed update index so sessions
+    # are deterministic without repeating. Fresh runs are unchanged (offset 0).
+    seed_offset = resume_state['update'] if resume_state is not None else 0
+    set_seed(args.seed + seed_offset)
 
     env = make_environment(args.environment)
     frame_stack = FrameStack()
@@ -103,6 +129,31 @@ def run(hparams: dict = {}, pretrained_path: str = None):
         agent.parameters(), lr=args.learning_rate, eps=1e-5
     )
 
+    global_step  = 0
+    start_update = 1
+    if resume_state is not None:
+        if resume_state['obs_dim'] != obs_dim:
+            raise RuntimeError(
+                f"--resume: checkpoint obs_dim={resume_state['obs_dim']} != "
+                f"current obs_dim={obs_dim}. DR_NUM_FRAMES mismatch between "
+                f"sessions?"
+            )
+        if resume_state['total_timesteps'] != int(args.total_timesteps):
+            raise RuntimeError(
+                f"--resume: checkpoint total_timesteps="
+                f"{resume_state['total_timesteps']} != current "
+                f"{int(args.total_timesteps)}; the LR anneal schedule would "
+                f"change mid-run. Pass the same --steps as the original session."
+            )
+        agent.load_state_dict(resume_state['agent'])
+        optimizer.load_state_dict(resume_state['optimizer'])
+        global_step  = resume_state['global_step']
+        start_update = resume_state['update'] + 1
+        logger.info(
+            f'Resumed from {full_ckpt_path}: '
+            f'update={start_update - 1} global_step={global_step}'
+        )
+
     logger.info(
         f"obs_dim={obs_dim}  n_actions={n_actions}  device={DEVICE}"
     )
@@ -125,8 +176,8 @@ def run(hparams: dict = {}, pretrained_path: str = None):
     done_buf    = torch.zeros(num_steps,              device=DEVICE)
     val_buf     = torch.zeros(num_steps,              device=DEVICE)
 
-    global_step  = 0
     start_time   = time.time()
+    session_start_step = global_step   # SPS is measured per session, not per run
     num_updates  = total_timesteps // num_steps
 
     try:
@@ -143,7 +194,41 @@ def run(hparams: dict = {}, pretrained_path: str = None):
 
     best_progress = 0.0
 
-    for update in range(1, num_updates + 1):
+    # Graceful interrupt: the first Ctrl+C finishes the current update, saves
+    # the full-state checkpoint, and exits cleanly (continue later with
+    # --resume); a second Ctrl+C force-quits.
+    stop_requested = {'flag': False}
+
+    def _on_sigint(signum, frame):
+        if stop_requested['flag']:
+            raise KeyboardInterrupt
+        stop_requested['flag'] = True
+        logger.warning(
+            'SIGINT — finishing current update, then saving full checkpoint '
+            'and stopping. Ctrl+C again to force-quit.'
+        )
+
+    signal.signal(signal.SIGINT, _on_sigint)
+
+    def _save_full_checkpoint():
+        os.makedirs(ckpt_dir, exist_ok=True)
+        torch.save({
+            'format': 'full_v1',
+            'agent': agent.state_dict(),
+            'optimizer': optimizer.state_dict(),
+            'global_step': global_step,
+            'update': update,
+            'run_name': run_name,
+            'obs_dim': obs_dim,
+            'total_timesteps': total_timesteps,
+            'seed': int(args.seed),
+            'experiment_name': args.experiment_name,
+        }, full_ckpt_path)
+        logger.info(f'Full checkpoint saved → {full_ckpt_path}')
+
+    update = start_update - 1   # defined for the helper if the loop never runs
+
+    for update in range(start_update, num_updates + 1):
 
         if args.anneal_lr:
             frac = 1.0 - (update - 1.0) / num_updates
@@ -300,17 +385,30 @@ def run(hparams: dict = {}, pretrained_path: str = None):
         writer.add_scalar('charts/learning_rate',
                           optimizer.param_groups[0]['lr'],             global_step)
 
-        sps = int(global_step / (time.time() - start_time))
+        sps = int(
+            (global_step - session_start_step)
+            / max(time.time() - start_time, 1e-9)
+        )
         writer.add_scalar('charts/SPS', sps, global_step)
 
         if update % args.save_every == 0 or update == num_updates:
-            ckpt_dir = f'checkpoints/{args.experiment_name}'
-            import os; os.makedirs(ckpt_dir, exist_ok=True)
+            os.makedirs(ckpt_dir, exist_ok=True)
             ckpt_path = f'{ckpt_dir}/{agent.name}_step{global_step}.pt'
             torch.save(agent.state_dict(), ckpt_path)
             logger.info(f'Checkpoint saved → {ckpt_path}')
+            _save_full_checkpoint()
 
-    import os; os.makedirs('models', exist_ok=True)
+        if stop_requested['flag']:
+            _save_full_checkpoint()
+            logger.warning(
+                f'Stopped at update={update} global_step={global_step}. '
+                f'Resume with: python -m src.run --experiment '
+                f'{args.experiment_name} --steps {total_timesteps} --resume'
+            )
+            break
+
+    _save_full_checkpoint()
+    os.makedirs('models', exist_ok=True)
     final_path = f'models/{agent.name}.pt'
     torch.save(agent, final_path)
     logger.info(f'Final model saved → {final_path}')
@@ -327,6 +425,10 @@ if __name__ == '__main__':
     parser.add_argument('--steps',      type=int,   default=None)
     parser.add_argument('--pretrained', type=str,   default=None,
                         help='Path to a saved agent (.pt) to warm-start from')
+    parser.add_argument('--resume', action='store_true',
+                        help='Continue this experiment from its full-state '
+                             'checkpoint (optimizer, step count, and LR '
+                             'schedule included)')
     cli = parser.parse_args()
 
     overrides = {}
@@ -334,4 +436,4 @@ if __name__ == '__main__':
     if cli.lr:         overrides['learning_rate']   = cli.lr
     if cli.steps:      overrides['total_timesteps'] = cli.steps
 
-    run(overrides, pretrained_path=cli.pretrained)
+    run(overrides, pretrained_path=cli.pretrained, resume=cli.resume)
