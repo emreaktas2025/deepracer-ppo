@@ -1,3 +1,4 @@
+import os
 import torch
 import numpy as np
 from collections import deque
@@ -23,7 +24,14 @@ CAMERA_LATENT_DIMENSION: int=96
 # Frame stacking: number of consecutive observations the policy gets to see.
 # 4 frames is the standard Atari-style setting and is enough for the policy
 # to infer velocity directly from the pixels.
-NUM_FRAMES: int=4
+#
+# Overridable via DR_NUM_FRAMES for the plateau ablation (see
+# docs/specs/2026-08-29-plateau-ablation-design.md). Every derived shape and
+# encoder in_channels below follows from this constant at import time, so
+# DR_NUM_FRAMES=1 yields a true single-frame network (1-channel convs, correct
+# dims) — not four copies of the same frame. Set it before any src.* import.
+NUM_FRAMES: int=int(os.environ.get('DR_NUM_FRAMES', '4'))
+assert NUM_FRAMES >= 1, f'DR_NUM_FRAMES must be >= 1, got {NUM_FRAMES}'
 
 # flattened observation shapes (per-frame, raw from sim)
 LIDAR_FLATTEN_SHAPE: int=prod(LIDAR_SHAPE)
