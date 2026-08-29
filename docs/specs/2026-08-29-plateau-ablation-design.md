@@ -26,9 +26,17 @@ requires it — the observed fixed ~34-step episode length.
 
 ## Experiment
 
-Three cells, 200K steps each, `reInvent2019_wide`, seed 42, all other
-hyperparameters per `configs/hyper_params.yaml` at v2 values (lr 1.0e-4,
-ent_coef 0.015) so lr/ent are held constant across cells.
+Three cells on `reInvent2019_wide`, seed 42, all other hyperparameters per
+`configs/hyper_params.yaml` at v2 values (lr 1.0e-4, ent_coef 0.015) so lr/ent
+are held constant across cells.
+
+**Step budgets** (revised 2026-08-29, after re-reading the v2 telemetry: episode
+length crossed 50 only near step ~400K, and the v1/v2 progress gap at 200K was
+~3pp — a 200K budget risks "no result"):
+- **C: 153,600 steps (300 updates).** v1's plateau signature (flat episode
+  length ~34) was fully visible by 90K in the archived run; 150K adds margin.
+- **A and B: 307,200 steps (600 updates)**, with an early-stop option once the
+  escape/no-escape verdict is unambiguous under the pre-declared criteria.
 
 | Cell | Reward | Frames | Isolates |
 |---|---|---|---|
@@ -37,9 +45,10 @@ ent_coef 0.015) so lr/ent are held constant across cells.
 | B | v2 absolute + racing line | 1 | reward changes |
 
 **Pre-declared predictions.**
-- C must pin at ~34-step episodes / ~12% progress. If it does not, the experiment
-  is invalid (environment differs from the PACE baseline in some unmodeled way)
-  and neither A nor B is interpretable.
+- C must pin at ~34-step episodes / ~12% progress. If it does not, the
+  partial-observability hypothesis is refuted at the first hurdle (the plateau
+  does not reproduce under the controlled config) and neither A nor B is
+  interpretable as planned.
 - If A escapes the 34-step ceiling and B does not → frame stacking caused the
   recovery; the report's reward attribution is wrong.
 - If B escapes and A does not → the reward changes (racing-line shaping included)
@@ -48,42 +57,50 @@ ent_coef 0.015) so lr/ent are held constant across cells.
 - If neither escapes → both hypotheses wrong; the cause is an interaction or an
   untested component.
 
-**Success metric:** binned `charts/episodic_length` and `charts/progress`
-trajectories, compared against the archived v1/v2 PACE runs by the same method as
-Phase 1. Escape = sustained episodic_length > 50 (v1 never exceeded ~36 in any
-bin).
+**Success metrics (pre-declared, evaluated by `analysis/phase2_ablation_results.py`):**
+binned `charts/episodic_length` and `charts/progress` trajectories, same binning
+as Phase 1.
+
+- **Plateau reproduced (cell C):** every 30K-step bin's mean episodic_length in
+  [28, 42], and no upward trend (last-bin mean − first-bin mean < 5 steps).
+  The archived v1 run sat at 34.1→35.3 over 300K.
+- **Escape (cells A/B), primary:** sustained episodic_length — two consecutive
+  bins with mean > 50 (the archived v1 run never exceeded ~36 in any bin).
+- **Escape, secondary (trend):** episodic_length slope — last-bin mean exceeds
+  the first-bin mean by > 15 steps (~45%). Catches a clear escape still in
+  progress at budget end; the archived v2 run met this by ~200K.
+- **No-escape:** neither criterion met by 307,200 steps.
+- A cell may stop early once its verdict under these criteria cannot change
+  (e.g. two >50 bins already recorded).
 
 ## Staged rollout
 
-1. **Stage 1 — control only.** One instance, cell C. Validates the cloud pipeline
-   end-to-end with one box to debug, and gates the experiment: no reproduction,
-   no ablation.
-2. **Stage 2 — A and B in parallel.** Two instances, launched only after C
-   reproduces.
+1. **Stage 1 — control only.** Cell C first. Gates the experiment: no
+   reproduction, no ablation.
+2. **Stage 2 — A, then B**, run on subsequent nights, only after C reproduces.
 
-## Infrastructure
+## Infrastructure (revised 2026-08-29: local Mac, cloud abandoned)
 
-- **Instance:** `c6i.2xlarge` (8 vCPU Intel, 16 GB) — container is linux/amd64
-  only; instance class chosen to match the sim's needs with headroom.
-- **Region:** us-east-1. **Pricing:** on-demand (~$0.34/hr; ~$2.50/cell,
-  ~$7–8 total). No spot for the ablation itself — an eviction mid-run adds a
-  variable to an experiment about isolating one.
-- **Sim resource cap:** `-C 3 -M 6g`, identical to the PACE runs. Preserved
-  deliberately: changing it would introduce a new environmental variable.
-- **AMI:** latest Ubuntu 24.04 LTS amd64. User-data installs Docker, pulls
-  `uzairakbar/deepracer:v0` (5 GB compressed), and prepares directories.
-- **Storage:** 40 GB gp3 root volume (image ~12 GB uncompressed + checkpoints).
-- **Code transfer:** `rsync` the code subset (src/, configs/, packages/, scripts/,
-  patches/, training entry points) from the laptop over SSH. No GitHub
-  credentials ever reach the instance; the repo stays private.
-- **Execution:** `tmux` session per instance; sim container + trainer process.
-  Existing ZMQ crash-recovery and checkpoint-resume logic handles sim restarts.
-- **Result sync:** pull-based `rsync` from the laptop (runs/, checkpoints/,
-  logs); the instance never needs credentials for anything.
-- **Teardown:** explicit terminate script; billing alarm on the account as a
-  backstop.
-- **Identity:** local AWS profile `deepracer` (dedicated IAM user); the
-  pre-existing `bdsp` user is not used.
+- **Host:** the M2 Pro MacBook (12 cores, 16 GB) that ran the April Mac
+  sessions. The sim image (linux/amd64) runs under Docker Desktop's Rosetta
+  translation at a measured 4–5 SPS. All three cells run on this one machine.
+- **Internal consistency replaces PACE parity.** Cell C is the in-experiment
+  baseline, so what matters is that all cells share identical resources — not
+  that they match the PACE runs. Sim allocation: `-C 6 -M 6g` for every cell,
+  recorded in each cell's log. The archived PACE runs remain reference context,
+  not controls.
+- **Execution:** `run_ablation_cell.sh <CELL>` — swaps the reward (idempotent),
+  sets the world, starts or reuses the sim container per the resume rules, and
+  trains under `caffeinate` so the laptop stays awake overnight.
+- **Multi-night cells:** full-state resume (`RESUME=1`), restoring agent,
+  optimizer, step counters, and LR-anneal position, appending to the original
+  TensorBoard run dir. Guards refuse to resume across a DR_NUM_FRAMES or step-
+  budget change. One Ctrl+C stops cleanly at the next update boundary.
+- **Timeline at 4–5 SPS:** C ≈ one overnight session; A and B ≈ two nights
+  each. ~5 nights total, $0.
+- **Smoke test before night 1:** short cell-C run, SIGINT mid-run, resume to
+  completion; verifies reward swap, sim boot, training, graceful stop, and
+  counter-continuous resume end-to-end.
 
 ## Code changes (in this repo)
 
@@ -101,12 +118,18 @@ bin).
 
 - **Encoder input-dim coupling:** `EncodeObservation` is built for the 4-frame
   layout; single-frame cells need the network constructed for the 1-frame dim,
-  not zero-padded. Must be verified with the existing
-  `scripts/test_frame_stack.py` pattern before any cloud run.
-- **Throughput assumption:** 9 SPS is from PACE telemetry; c6i single-core turbo
-  is likely faster, but if SPS lands materially lower, runtime and cost scale
-  accordingly. Checked during Stage 1 before launching Stage 2.
-- **vCPU quota:** fresh account; default on-demand quota may be below 8 vCPUs.
-  Increase to 32 requested before Stage 1.
-- **Sim instability:** known, mitigated by existing restart wrapper +
-  checkpoints every 5 updates.
+  not zero-padded. ✅ Resolved: `DR_NUM_FRAMES` drives every derived shape at
+  import; verified at 1 and 4 frames (obs 38,464 vs 153,856, tests pass).
+- **Emulated-sim instability:** the April Mac sessions crashed more often than
+  PACE. Mitigated by the existing ZMQ restart wrapper, checkpoints every 5
+  updates, and full-state resume; a mid-night crash costs minutes of progress,
+  not the night.
+- **Throughput drift across nights** (thermals, background load): SPS is logged
+  per session; grossly divergent sessions are noted in the writeup. Learning
+  dynamics per step are unaffected by wall-clock speed.
+- **Platform confound vs archived runs:** Mac/MPS + emulated sim differs from
+  PACE/CPU. This is why cell C exists — all conclusions rest on C vs A vs B on
+  identical hardware, never on new-vs-archived comparisons.
+- **MPS numerics:** trainer runs on Apple MPS rather than CUDA/CPU. Identical
+  across cells, so internally valid; noted as an environment fact in the
+  writeup.
