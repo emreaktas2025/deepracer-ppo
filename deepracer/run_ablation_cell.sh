@@ -105,5 +105,15 @@ caffeinate -dims "$PY" -m src.run \
     --experiment "$EXPERIMENT" --steps "$STEPS" $RESUME_FLAG \
     2>&1 | tee -a "logs/${EXPERIMENT}.log"
 
+# 5. Protect the tracked Part-1 model: run.py's completion path writes its
+#    final model to models/ppo_agent.pt, which is a committed repo artifact.
+#    Move the ablation's copy into the (gitignored) checkpoints dir and restore
+#    the original. No-op when the run stopped early (no final write happened).
+if ! git diff --quiet -- models/ppo_agent.pt 2>/dev/null; then
+    mv models/ppo_agent.pt "checkpoints/${EXPERIMENT}/final_model.pt"
+    git checkout -- models/ppo_agent.pt
+    echo "Ablation final model -> checkpoints/${EXPERIMENT}/final_model.pt (tracked models/ppo_agent.pt restored)"
+fi
+
 echo "=== cell $CELL session done. Artifacts: runs/deepracer-v0__${EXPERIMENT}__*  checkpoints/${EXPERIMENT}/"
 echo "=== to continue a stopped cell: RESUME=1 ./run_ablation_cell.sh $CELL"

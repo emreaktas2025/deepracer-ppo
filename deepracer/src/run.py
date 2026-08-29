@@ -407,7 +407,8 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
             )
             break
 
-    _save_full_checkpoint()
+    # No post-loop full save needed: normal completion saves via the
+    # update == num_updates branch, and a requested stop saves in its block.
     os.makedirs('models', exist_ok=True)
     final_path = f'models/{agent.name}.pt'
     torch.save(agent, final_path)
