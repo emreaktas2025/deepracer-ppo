@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local sim/runtime artifacts
+*.pid
+*.sif
+*.pre_*
+pace_logs/
+*.log
+
+# Large training artifacts (regenerable; keep final models in models/)
+deepracer/checkpoints/
+deepracer/runs/
+deepracer/_v1_archive/
+deepracer/configs/.reward_function_tt_backup.py
+
+# OS / tooling
+.DS_Store
+.claude/

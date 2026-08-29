@@ -1,0 +1,29 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Mac
+.DS_Store
+
+# Logs (all of them)
+*.log
+nohup.out
+
+# Training artifacts — track "final" deliverables only, ignore intermediates
+checkpoints/
+runs/
+plots/_archive_broken_run/
+
+# models/, evaluations/, demos/ — track all artifacts
+# plots/ — track only the v2 report figures
+plots/*
+!plots/training_part1.png
+!plots/training_part2_oa.png
+!plots/training_part2_h2b.png
+!plots/evaluation_matrix.png
+!plots/adaptation_lift.png
