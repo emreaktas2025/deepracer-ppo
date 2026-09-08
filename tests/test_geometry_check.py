@@ -7,6 +7,7 @@ from analysis.phase2a_geometry_check import (
     waypoint_curvatures,
     first_limiting_corner,
     steps_to_waypoint,
+    tightest_corner,
 )
 
 
@@ -44,6 +45,18 @@ def test_first_limiting_corner_finds_the_earliest_slow_corner():
     wps[3]['y'] = 0.5
     assert first_limiting_corner(wps, cruise_speed=0.1, mu=1.0) is None
     assert first_limiting_corner(wps, cruise_speed=4.0, mu=1.0) == 3
+
+
+def test_tightest_corner_finds_the_point_of_maximum_curvature():
+    # Same fixture as the first_limiting_corner test: the only kink with
+    # positive curvature is the bump at index 3 (radius 1.25 m, curvature 0.8
+    # 1/m); its neighbours (2, 4) have shallower curvature from the smear.
+    wps = [{'idx': i, 'x': float(i), 'y': 0.0} for i in range(8)]
+    wps[3]['y'] = 0.5
+    idx, curvature, radius = tightest_corner(wps)
+    assert idx == 3
+    assert curvature == pytest.approx(0.8, rel=1e-6)
+    assert radius == pytest.approx(1.25, rel=1e-6)
 
 
 def test_steps_to_waypoint_converts_via_observed_progress_rate():

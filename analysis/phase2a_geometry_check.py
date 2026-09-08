@@ -79,6 +79,19 @@ def steps_to_waypoint(
     return lap_fraction_pct * steps_per_pct
 
 
+def tightest_corner(waypoints) -> tuple[int, float, float]:
+    """The waypoint of maximum curvature: (idx, curvature, radius) in m / 1/m / m.
+
+    Radius is inf when the maximum curvature is 0.0 (a perfectly straight
+    closed loop, not a real track).
+    """
+    k = waypoint_curvatures(waypoints)
+    idx = int(np.argmax(k))
+    curvature = float(k[idx])
+    radius = 1.0 / curvature if curvature > 0.0 else float('inf')
+    return idx, curvature, radius
+
+
 def main() -> None:
     track_path = (
         Path(__file__).resolve().parents[1]
@@ -93,6 +106,18 @@ def main() -> None:
         f"observed v1 plateau: {V1_PLATEAU_STEPS:.0f} steps at "
         f"{V1_PLATEAU_PROGRESS_PCT}% progress\n"
     )
+
+    idx_tight, curvature_tight, radius_tight = tightest_corner(wps)
+    print(
+        f"tightest corner on track: waypoint {idx_tight}  "
+        f"curvature {curvature_tight:.4f} 1/m  radius {radius_tight:.4f} m"
+    )
+    print(f"{'mu':>5} {'limit speed at tightest corner (m/s)':>38}")
+    for mu in MU_RANGE:
+        v = math.sqrt(mu * G * radius_tight)
+        print(f'{mu:>5} {v:>38.3f}')
+    print()
+
     print(f"{'cruise':>7} {'mu':>5} {'corner idx':>11} {'predicted steps':>16}")
     print('-' * 44)
     for cruise in SPEED_TIERS:

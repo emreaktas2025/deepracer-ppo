@@ -462,7 +462,11 @@ pre-declared criteria survive verbatim.
 - **At inertia = 0 the observability effect vanishes** `[expected]` — the falsification
   condition.
 - The plateau's *value* tracks the distance to the first deceleration-requiring corner
-  `[expected]`.
+  `[expected]` — live for the testbed tier, where the crash model is defined by construction.
+  Its DeepRacer-geometry operationalization has already been tested and did not hold: the
+  friction/curvature sweep on `reInvent2019_wide` (see "Observed — the investigation" above)
+  found no limiting corner at all for any swept (cruise, mu), so that specific operationalization
+  found no value to compare against the observed 34 steps.
 
 ## 13. Failure modes and limitations
 
