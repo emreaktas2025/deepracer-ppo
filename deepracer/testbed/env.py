@@ -1,0 +1,125 @@
+"""
+The controlled testbed: a minimal racing MDP that manufactures the DeepRacer
+pathology on purpose (study design §4).
+
+Every study switch — velocity observability, frame depth, shuffling, inertia,
+corner distance, reward form — is configuration on TestbedConfig, never a code
+path, so a cell is a config and nothing else varies between cells.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+from src.framestack import StackBuffer
+from testbed.dynamics import SPEED_TIERS, is_crash, step_speed
+from testbed.observation import observation_dim, observe
+from testbed.track import make_track
+
+
+@dataclass
+class TestbedConfig:
+    length: int = 200
+    first_corner_at: int = 40
+    corner_radius: float = 0.1
+    inertia: float = 0.75
+    include_velocity: bool = False
+    num_frames: int = 1
+    shuffle_frames: bool = False
+    mu: float = 1.0
+    reward: str = 'absolute'     # 'absolute' (v2 form) or 'ratio' (v1 form)
+    seed: int = 0
+
+
+class RacingTestbedEnv(gym.Env):
+    metadata = {'render_modes': []}
+
+    def __init__(self, cfg: TestbedConfig):
+        super().__init__()
+        if cfg.reward not in ('absolute', 'ratio'):
+            raise ValueError(f"reward must be 'absolute' or 'ratio', got {cfg.reward}")
+        self.cfg = cfg
+        self._per_frame_dim = observation_dim(cfg.include_velocity)
+        self._rng = np.random.default_rng(cfg.seed)
+        self._stack = StackBuffer(
+            per_frame_dim=self._per_frame_dim,
+            num_frames=cfg.num_frames,
+            shuffle=cfg.shuffle_frames,
+            rng=self._rng,
+        )
+        self.observation_space = spaces.Box(
+            low=-np.inf, high=np.inf,
+            shape=(self._stack.stacked_dim,), dtype=np.float32,
+        )
+        self.action_space = spaces.Discrete(len(SPEED_TIERS))
+        self._track = make_track(
+            length=cfg.length,
+            first_corner_at=cfg.first_corner_at,
+            corner_radius=cfg.corner_radius,
+            seed=cfg.seed,
+        )
+        self._position_f = 0.0
+        self._position = 0
+        self._speed = 0.0
+        self._steps = 0
+        self._return = 0.0
+
+    def _frame(self) -> np.ndarray:
+        return observe(
+            self._track, self._position, self._speed, self.cfg.include_velocity
+        )
+
+    def _progress_pct(self) -> float:
+        return 100.0 * self._position / self.cfg.length
+
+    def reset(self, seed: int | None = None, options=None):
+        super().reset(seed=seed)
+        if seed is not None:
+            self._rng = np.random.default_rng(seed)
+            self._stack.rng = self._rng
+        self._position_f = 0.0
+        self._position = 0
+        self._speed = 0.0
+        self._steps = 0
+        self._return = 0.0
+        obs = self._stack.reset(self._frame())
+        return obs, {'progress_pct': 0.0}
+
+    def _reward(self) -> float:
+        progress = self._progress_pct() / 100.0
+        if self.cfg.reward == 'ratio':
+            # v1 form: min(1, 2p/t), the reward the report blamed.
+            return float(min(1.0, (progress / max(self._steps, 1)) * 200.0))
+        return float(progress)
+
+    def step(self, action: int):
+        self._steps += 1
+        self._speed = step_speed(
+            speed=self._speed,
+            target_speed=SPEED_TIERS[int(action)],
+            inertia=self.cfg.inertia,
+        )
+        # Distance covered scales with speed, so carrying speed earns progress
+        # and the agent faces a real trade-off against the corner. Advancing a
+        # fixed cell per step would make the slowest tier trivially optimal and
+        # velocity irrelevant — there would be no pathology left to study.
+        self._position_f = min(
+            self._position_f + self._speed, float(self.cfg.length - 1)
+        )
+        self._position = int(self._position_f)
+
+        curvature = float(self._track[self._position])
+        terminated = is_crash(self._speed, curvature, mu=self.cfg.mu)
+        truncated = (not terminated) and self._position >= self.cfg.length - 1
+
+        reward = 0.0 if terminated else self._reward()
+        self._return += reward
+
+        obs = self._stack.step(self._frame())
+        info: dict = {'progress_pct': self._progress_pct()}
+        if terminated or truncated:
+            info['episode'] = {'l': self._steps, 'r': self._return}
+        return obs, reward, terminated, truncated, info
