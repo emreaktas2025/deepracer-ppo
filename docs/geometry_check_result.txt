@@ -1,0 +1,21 @@
+track: reInvent2019_wide  waypoints: 111
+observed v1 plateau: 34 steps at 12.7% progress
+
+ cruise    mu  corner idx  predicted steps
+--------------------------------------------
+    0.5   0.6        none                —
+    0.5   0.8        none                —
+    0.5   1.0        none                —
+    0.5   1.2        none                —
+    0.8   0.6        none                —
+    0.8   0.8        none                —
+    0.8   1.0        none                —
+    0.8   1.2        none                —
+    1.2   0.6        none                —
+    1.2   0.8        none                —
+    1.2   1.0        none                —
+    1.2   1.2        none                —
+
+Read this against the observed 34 steps. Agreement for a plausible
+(cruise, mu) is prior support for H_obs; if no plausible combination
+lands near 34, that weakens H_obs and belongs in the paper.
