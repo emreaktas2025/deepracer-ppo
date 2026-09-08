@@ -3,6 +3,7 @@ import pytest
 
 from testbed.env import RacingTestbedEnv, TestbedConfig
 from testbed.dynamics import SPEED_TIERS
+from testbed.policy import MLPActorCritic
 
 
 def test_observation_space_matches_the_configured_switches():
@@ -27,8 +28,9 @@ def test_reset_returns_an_observation_in_the_space():
 
 
 def test_always_fast_agent_crashes_at_the_first_hard_corner():
-    # The central dynamic: commanding top speed into a 0.5 m corner ends the
-    # episode there, and a velocity-blind agent cannot know to do otherwise.
+    # The central dynamic: commanding top speed into the default (0.1 m)
+    # corner ends the episode there, and a velocity-blind agent cannot know
+    # to do otherwise.
     cfg = TestbedConfig(length=200, first_corner_at=40, inertia=0.0)
     env = RacingTestbedEnv(cfg)
     env.reset(seed=0)
@@ -72,3 +74,62 @@ def test_seeding_is_reproducible():
     a = RacingTestbedEnv(TestbedConfig(seed=7)); obs_a, _ = a.reset(seed=7)
     b = RacingTestbedEnv(TestbedConfig(seed=7)); obs_b, _ = b.reset(seed=7)
     np.testing.assert_array_equal(obs_a, obs_b)
+
+
+def test_shuffled_stacking_is_a_genuine_capacity_control():
+    # Cell E and experiment T3 depend on ordered vs. shuffled frame stacking
+    # being a *control*: same observation dimension, same network capacity,
+    # same information content per step — only temporal order destroyed. If
+    # the two conditions differed in shape, or shuffling silently dropped or
+    # duplicated content instead of reordering it, the "control" would not
+    # control for anything and T3's conclusion would be uninterpretable.
+    common = dict(
+        length=60, first_corner_at=5, corner_radius=0.1, inertia=0.0,
+        num_frames=4, include_velocity=True, seed=42,
+    )
+    env_ordered = RacingTestbedEnv(TestbedConfig(shuffle_frames=False, **common))
+    env_shuffled = RacingTestbedEnv(TestbedConfig(shuffle_frames=True, **common))
+
+    # Same observation dimension...
+    assert env_ordered.observation_space.shape == env_shuffled.observation_space.shape
+
+    # ...and therefore the same network parameter count, since the trunk's
+    # input width is the only thing that depends on it.
+    net_ordered = MLPActorCritic(
+        obs_dim=env_ordered.observation_space.shape[0], n_actions=env_ordered.action_space.n
+    )
+    net_shuffled = MLPActorCritic(
+        obs_dim=env_shuffled.observation_space.shape[0], n_actions=env_shuffled.action_space.n
+    )
+    params_ordered = sum(p.numel() for p in net_ordered.parameters())
+    params_shuffled = sum(p.numel() for p in net_shuffled.parameters())
+    assert params_ordered == params_shuffled
+
+    env_ordered.reset(seed=42)
+    env_shuffled.reset(seed=42)
+
+    per_dim = env_ordered._per_frame_dim
+    num_frames = common['num_frames']
+    order_ever_differed = False
+    for _ in range(30):
+        obs_o, _, term_o, trunc_o, _ = env_ordered.step(0)   # slowest tier, survives
+        obs_s, _, term_s, trunc_s, _ = env_shuffled.step(0)
+
+        frames_o = [tuple(obs_o[i * per_dim:(i + 1) * per_dim]) for i in range(num_frames)]
+        frames_s = [tuple(obs_s[i * per_dim:(i + 1) * per_dim]) for i in range(num_frames)]
+
+        # Same content: the shuffled stack is a reordering, not a different
+        # set, of the same underlying frames.
+        assert sorted(frames_o) == sorted(frames_s)
+        if frames_o != frames_s:
+            order_ever_differed = True
+
+        if term_o or trunc_o:
+            env_ordered.reset()
+        if term_s or trunc_s:
+            env_shuffled.reset()
+
+    # ...while actually being capable of differing in order -- otherwise this
+    # would just be a duplicate of the ordered condition wearing a different
+    # config flag, not a control for temporal order.
+    assert order_ever_differed
