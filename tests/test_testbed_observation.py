@@ -13,6 +13,8 @@ def test_observation_is_a_function_of_position_only():
     slow = observe(track, position=10, speed=0.1, include_velocity=False)
     fast = observe(track, position=10, speed=1.2, include_velocity=False)
     np.testing.assert_array_equal(slow, fast)
+    # Guard dtype as well as values, so speed cannot slip through via dtype
+    assert slow.dtype == fast.dtype == np.float32
 
 
 def test_velocity_switch_makes_speed_observable():
@@ -45,3 +47,22 @@ def test_observation_is_float32_and_finite():
     obs = observe(track, position=98, speed=0.5, include_velocity=True)
     assert obs.dtype == np.float32
     assert np.all(np.isfinite(obs))
+
+
+def test_observation_is_float32_without_velocity():
+    # Dtype must be float32 in both switch positions; this guards the
+    # include_velocity=False path against accidental dtype drift.
+    track = make_track(length=100, first_corner_at=40)
+    obs = observe(track, position=50, speed=0.5, include_velocity=False)
+    assert obs.dtype == np.float32
+    assert np.all(np.isfinite(obs))
+
+
+def test_negative_position_does_not_wrap():
+    # Negative positions must not wrap to the tail of the track; they must
+    # return all zeros (open road beyond the start). This prevents silent
+    # contamination of observations.
+    track = make_track(length=100, first_corner_at=40)
+    obs = observe(track, position=-9, speed=0.0, include_velocity=False)
+    expected = np.zeros(8, dtype=np.float32)
+    np.testing.assert_array_equal(obs, expected)

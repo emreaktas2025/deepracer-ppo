@@ -32,7 +32,7 @@ def observe(
     ahead = np.zeros(NUM_RAYS, dtype=np.float64)
     for i in range(NUM_RAYS):
         cell = position + 1 + i
-        if cell < track.shape[0]:
+        if 0 <= cell < track.shape[0]:
             ahead[i] = track[cell]
     if include_velocity:
         ahead = np.concatenate([ahead, [float(speed)]])
