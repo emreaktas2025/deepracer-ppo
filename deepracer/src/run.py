@@ -315,7 +315,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
             agent, optimizer,
             batch={
                 'obs': obs_buf, 'actions': act_buf, 'logprobs': logp_buf,
-                'advantages': advantages, 'returns': returns,
+                'advantages': advantages, 'returns': returns, 'values': val_buf,
             },
             cfg=PPOConfig(
                 clip_coef=clip_coef, ent_coef=ent_coef, vf_coef=vf_coef,

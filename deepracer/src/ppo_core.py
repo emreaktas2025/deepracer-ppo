@@ -56,13 +56,24 @@ def ppo_update(
     batch: dict[str, torch.Tensor],
     cfg: PPOConfig,
 ) -> dict[str, float]:
-    """Clipped-surrogate PPO update. Returns the last minibatch's statistics."""
+    """Clipped-surrogate PPO update, matching the original DeepRacer update
+    rule exactly (whole-batch advantage normalization, PPO2-style clipped
+    value loss, torch RNG shuffling). Returns policy_loss/value_loss/entropy/
+    total_loss/approx_kl from the last minibatch of the last epoch, and
+    clip_frac averaged over every minibatch of every epoch.
+    """
     batch_size = batch['obs'].shape[0]
-    indices = np.arange(batch_size)
+    device = batch['obs'].device
+
+    advantages = batch['advantages']
+    if advantages.numel() > 1:
+        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+    clip_fracs: list[float] = []
     stats: dict[str, float] = {}
 
     for _ in range(cfg.num_epochs):
-        np.random.shuffle(indices)
+        indices = torch.randperm(batch_size, device=device)
         for start in range(0, batch_size, cfg.minibatch_size):
             mb = indices[start:start + cfg.minibatch_size]
 
@@ -74,17 +85,27 @@ def ppo_update(
 
             with torch.no_grad():
                 approx_kl = ((ratio - 1.0) - log_ratio).mean()
-                clipfrac = ((ratio - 1.0).abs() > cfg.clip_coef).float().mean()
+                clip_fracs.append(
+                    ((ratio - 1.0).abs() > cfg.clip_coef).float().mean().item()
+                )
 
-            mb_adv = batch['advantages'][mb]
-            if mb_adv.numel() > 1:
-                mb_adv = (mb_adv - mb_adv.mean()) / (mb_adv.std() + 1e-8)
+            mb_adv = advantages[mb]
 
             policy_loss = torch.max(
                 -mb_adv * ratio,
                 -mb_adv * torch.clamp(ratio, 1 - cfg.clip_coef, 1 + cfg.clip_coef),
             ).mean()
-            value_loss = 0.5 * ((new_value.view(-1) - batch['returns'][mb]) ** 2).mean()
+
+            new_value = new_value.view(-1)
+            mb_returns = batch['returns'][mb]
+            mb_values = batch['values'][mb]
+            v_loss_unclipped = (new_value - mb_returns) ** 2
+            v_clipped = mb_values + torch.clamp(
+                new_value - mb_values, -cfg.clip_coef, cfg.clip_coef
+            )
+            v_loss_clipped = (v_clipped - mb_returns) ** 2
+            value_loss = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped).mean()
+
             entropy_loss = entropy.mean()
 
             loss = policy_loss - cfg.ent_coef * entropy_loss + cfg.vf_coef * value_loss
@@ -98,7 +119,8 @@ def ppo_update(
                 'policy_loss': policy_loss.item(),
                 'value_loss': value_loss.item(),
                 'entropy': entropy_loss.item(),
+                'total_loss': loss.item(),
                 'approx_kl': approx_kl.item(),
-                'clipfrac': clipfrac.item(),
             }
+    stats['clip_frac'] = float(np.mean(clip_fracs))
     return stats
