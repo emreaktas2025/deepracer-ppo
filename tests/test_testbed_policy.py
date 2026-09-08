@@ -27,11 +27,12 @@ def test_get_value_returns_one_value_per_row():
     assert net.get_value(torch.randn(6, 9)).shape == (6, 1)
 
 
-def test_parameter_count_is_independent_of_frame_ordering():
-    # Ordered and shuffled stacks have the same obs_dim, so the capacity
-    # control really does control for capacity.
-    a = MLPActorCritic(obs_dim=32, n_actions=3)
-    b = MLPActorCritic(obs_dim=32, n_actions=3)
-    assert sum(p.numel() for p in a.parameters()) == sum(
-        p.numel() for p in b.parameters()
+def test_trunk_parameter_count_depends_on_obs_dim():
+    # Trunk capacity must scale with obs_dim; a network observing 32-dim state
+    # must have more parameters than one observing 8-dim state, controlling for
+    # everything else. This fails if the trunk stops depending on obs_dim.
+    small_obs = MLPActorCritic(obs_dim=8, n_actions=3)
+    large_obs = MLPActorCritic(obs_dim=32, n_actions=3)
+    assert sum(p.numel() for p in large_obs.parameters()) > sum(
+        p.numel() for p in small_obs.parameters()
     )

@@ -6,7 +6,6 @@ methods as src/agents.py PPOAgent, so both tiers drive one PPO implementation.
 """
 from __future__ import annotations
 
-import math
 import numpy as np
 import torch
 import torch.nn as nn
@@ -14,8 +13,8 @@ from torch.distributions import Categorical
 
 
 def initialize(layer: nn.Module, bias_const: float = 0.01, std: float = np.sqrt(2)) -> nn.Module:
-    """Orthogonal init — the PPO convention: sqrt(2) gain in the trunk, 0.01 on the
-    policy head so the initial action distribution is near-uniform, 1.0 on the value
+    """Orthogonal init — the PPO convention: sqrt(2) **std** gain in the trunk, 0.01 **std** on the
+    policy head so the initial action distribution is near-uniform, 1.0 **std** on the value
     head. Defined here rather than imported from src.transforms, which pulls in
     deepracer_gym and would couple the testbed tier to the simulator package."""
     torch.nn.init.orthogonal_(layer.weight, std)
