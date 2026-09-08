@@ -33,6 +33,10 @@ class TestbedConfig:
     reward: str = 'absolute'     # 'absolute' (v2 form) or 'ratio' (v1 form)
     seed: int = 0
 
+    # Not a pytest test class — it just happens to start with "Test". Silences
+    # PytestCollectionWarning without renaming the (already widely-used) class.
+    __test__ = False
+
 
 class RacingTestbedEnv(gym.Env):
     metadata = {'render_modes': []}

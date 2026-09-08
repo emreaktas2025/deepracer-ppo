@@ -6,8 +6,13 @@ from testbed.dynamics import SPEED_TIERS, step_speed, is_crash
 def test_zero_inertia_snaps_to_the_commanded_tier():
     # The T5 falsification condition: with no inertia the commanded tier IS
     # the speed, so velocity is fully determined by the last action and is no
-    # longer hidden state.
+    # longer hidden state. That means the output must be independent of the
+    # PRIOR speed, not merely correct when starting from 0 — so this checks
+    # several non-zero starting speeds, not just the zero-start coincidence.
     assert step_speed(speed=0.0, target_speed=1.2, inertia=0.0) == pytest.approx(1.2)
+    assert step_speed(speed=0.9, target_speed=1.2, inertia=0.0) == pytest.approx(1.2)
+    # 0.7999999999999998 in floating point, hence approx.
+    assert step_speed(speed=5.0, target_speed=0.8, inertia=0.0) == pytest.approx(0.8)
 
 
 def test_inertia_approaches_the_target_without_reaching_it_in_one_step():

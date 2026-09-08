@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from testbed.track import make_track, first_limiting_cell
 from testbed.dynamics import SPEED_TIERS
