@@ -67,6 +67,11 @@ def ppo_update(
 
     advantages = batch['advantages']
     if advantages.numel() > 1:
+        # numel() == 1 skips normalization rather than dividing by a
+        # single-element std (which is 0 by definition), which the original
+        # rule would have turned into a nan; guarded here so the "matches the
+        # original exactly" claim above holds for every batch size, not just
+        # the ones the original was ever actually run with.
         advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
     clip_fracs: list[float] = []
@@ -96,7 +101,7 @@ def ppo_update(
                 -mb_adv * torch.clamp(ratio, 1 - cfg.clip_coef, 1 + cfg.clip_coef),
             ).mean()
 
-            new_value = new_value.view(-1)
+            new_value = new_value.reshape(-1)
             mb_returns = batch['returns'][mb]
             mb_values = batch['values'][mb]
             v_loss_unclipped = (new_value - mb_returns) ** 2
@@ -122,5 +127,8 @@ def ppo_update(
                 'total_loss': loss.item(),
                 'approx_kl': approx_kl.item(),
             }
-    stats['clip_frac'] = float(np.mean(clip_fracs))
+    # np.mean of an empty list is a silent nan plus a RuntimeWarning; make the
+    # nan explicit instead (num_epochs == 0 or an empty batch are the only
+    # ways to get here) rather than letting numpy warn about it.
+    stats['clip_frac'] = float(np.mean(clip_fracs)) if clip_fracs else float('nan')
     return stats
