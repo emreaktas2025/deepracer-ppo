@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import torch
-from torch.utils.tensorboard import SummaryWriter
 
 from src.ppo_core import PPOConfig, compute_gae, ppo_update
 from testbed.env import RacingTestbedEnv, TestbedConfig
@@ -23,20 +22,44 @@ from testbed.policy import MLPActorCritic
 class TrainResult:
     episode_lengths: list[int] = field(default_factory=list)
     episode_returns: list[float] = field(default_factory=list)
+    episode_end_steps: list[int] = field(default_factory=list)
     global_steps: int = 0
 
 
-def final_window_mean_length(result: TrainResult, fraction: float = 0.1) -> float:
+def final_window_mean_length(
+    result: TrainResult, fraction: float = 0.1, total_timesteps: int | None = None
+) -> float:
     """
     The study's pre-declared primary endpoint (§6): mean episodic length over
-    the final `fraction` of training. Declared in advance so the measurement
-    point cannot be chosen after seeing the curves.
+    the final `fraction` of training *steps* — not the final `fraction` of the
+    *episode list*. Declared in advance so the measurement point cannot be
+    chosen after seeing the curves.
+
+    Episodes lengthen over training, so the last `fraction` of the episode
+    list spans well over `fraction` of the steps and biases the endpoint
+    toward the (longer) training tail more than a step-based window would.
+    Selecting by each episode's terminating `global_step` avoids that bias.
+
+    `total_timesteps` should normally be the run's configured step budget; if
+    omitted, `result.global_steps` (the steps actually completed) is used.
+
+    If no episode's terminating step falls in the window — e.g. a single
+    episode spans more than `fraction` of training — this falls back to the
+    single last episode rather than returning 0.0 or raising, since "the most
+    recent episode" is still a well-defined measurement in that case.
     """
-    n = len(result.episode_lengths)
-    if n == 0:
+    if not result.episode_lengths:
         return 0.0
-    window = max(1, int(n * fraction))
-    return float(np.mean(result.episode_lengths[-window:]))
+    total = total_timesteps if total_timesteps is not None else result.global_steps
+    threshold = (1.0 - fraction) * total
+    window_lengths = [
+        length
+        for length, end_step in zip(result.episode_lengths, result.episode_end_steps)
+        if end_step >= threshold
+    ]
+    if not window_lengths:
+        window_lengths = [result.episode_lengths[-1]]
+    return float(np.mean(window_lengths))
 
 
 def train(
@@ -64,7 +87,14 @@ def train(
     obs_dim = env.observation_space.shape[0]
     agent = MLPActorCritic(obs_dim=obs_dim, n_actions=env.action_space.n)
     optimizer = torch.optim.Adam(agent.parameters(), lr=learning_rate, eps=1e-5)
-    writer = SummaryWriter(log_dir) if log_dir else None
+    writer = None
+    if log_dir:
+        # Lazy import: tensorboard is only needed for this off-by-default
+        # feature, and the testbed tier must collect and run on any machine
+        # with plain Python — it should not require tensorboard to be
+        # installed just to import this module.
+        from torch.utils.tensorboard import SummaryWriter
+        writer = SummaryWriter(log_dir)
 
     ppo_cfg = PPOConfig(
         clip_coef=clip_coef, ent_coef=ent_coef, vf_coef=vf_coef,
@@ -115,6 +145,7 @@ def train(
                 if episode is not None:
                     result.episode_lengths.append(int(episode['l']))
                     result.episode_returns.append(float(episode['r']))
+                    result.episode_end_steps.append(result.global_steps)
                     if writer:
                         writer.add_scalar(
                             'charts/episodic_length', episode['l'],

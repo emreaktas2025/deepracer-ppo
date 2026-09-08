@@ -1,7 +1,9 @@
+import itertools
+
 import pytest
 
 from testbed.env import TestbedConfig
-from testbed.train import train, final_window_mean_length
+from testbed.train import train, final_window_mean_length, TrainResult
 
 
 def test_short_run_completes_and_records_episodes():
@@ -12,20 +14,60 @@ def test_short_run_completes_and_records_episodes():
     assert result.global_steps == 2048
     assert len(result.episode_lengths) > 0
     assert len(result.episode_lengths) == len(result.episode_returns)
+    assert len(result.episode_lengths) == len(result.episode_end_steps)
 
 
-def test_primary_endpoint_averages_the_final_window():
-    result = train(
-        cfg=TestbedConfig(length=100, first_corner_at=30),
-        total_timesteps=2048, seed=0,
+def test_primary_endpoint_uses_the_final_window_of_steps_not_episodes():
+    # Hand-built TrainResult: 100 short early episodes (length 5) followed by
+    # 10 long late episodes (length 500) -- episode length growing sharply
+    # over training, as it does in a real run. This is deliberately picked
+    # so the old (broken) episode-list slice and the correct step-based
+    # window disagree:
+    #
+    # The pre-registered endpoint is the mean length over the final 10% of
+    # *steps*. Total steps = 100*5 + 10*500 = 5500, so the final-10%-of-steps
+    # window is steps >= 0.9*5500 = 4950, which only the last 2 (long)
+    # episodes' end_steps (5000, 5500) satisfy:
+    #   correct answer = (500 + 500) / 2 = 500.0
+    #
+    # The old implementation instead took the final 10% of the *episode
+    # list*: max(1, int(110*0.1)) = 11 episodes. Because the tail episodes
+    # are so much longer than the head, those "last 11 episodes" actually
+    # span 5005 of the 5500 steps (91%, not 10%) and drag in one extra short,
+    # early-training episode (length 5):
+    #   old (broken) answer = (5 + 500*10) / 11 = 455.0
+    #
+    # 500.0 != 455.0, so this fixture genuinely discriminates the two
+    # implementations rather than asserting the function equals itself.
+    lengths = [5] * 100 + [500] * 10
+    end_steps = list(itertools.accumulate(lengths))
+    result = TrainResult(
+        episode_lengths=lengths,
+        episode_returns=[0.0] * len(lengths),
+        episode_end_steps=end_steps,
+        global_steps=end_steps[-1],
     )
+
     endpoint = final_window_mean_length(result, fraction=0.1)
-    assert endpoint > 0
-    assert endpoint == pytest.approx(
-        sum(result.episode_lengths[-max(1, len(result.episode_lengths) // 10):])
-        / max(1, len(result.episode_lengths) // 10),
-        rel=1e-6,
+
+    assert endpoint == pytest.approx(500.0)
+    assert endpoint != pytest.approx(455.0)  # what the old episode-list slice gives
+
+
+def test_primary_endpoint_falls_back_to_the_last_episode_when_the_window_is_empty():
+    # A single episode ends at step 1000, but the run's step budget
+    # (total_timesteps=2000, e.g. the in-progress final episode hasn't
+    # terminated yet) puts the final-10% window at steps >= 1800 -- which no
+    # recorded episode's end_step reaches. The documented fallback is the
+    # single last episode, not 0.0 and not an exception.
+    result = TrainResult(
+        episode_lengths=[1000],
+        episode_returns=[1.0],
+        episode_end_steps=[1000],
+        global_steps=1000,
     )
+    endpoint = final_window_mean_length(result, fraction=0.1, total_timesteps=2000)
+    assert endpoint == pytest.approx(1000.0)
 
 
 @pytest.mark.slow
