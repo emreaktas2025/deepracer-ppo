@@ -27,9 +27,7 @@ class TestbedConfig:
     # the car has actually reached cruising speed by the time it arrives --
     # ~60 cells at inertia=0.96 -- or braking is easy regardless of whether
     # velocity is observable (Revision 2's defect). 100 clears that with
-    # margin; length and max_episode_steps scale with it so a crawler still
-    # truncates unfinished (~824 steps needed) while a fast-safe policy still
-    # finishes (~358 steps) inside the cap.
+    # margin.
     length: int = 400
     first_corner_at: int = 100
     corner_radius: float = 0.1
@@ -40,7 +38,15 @@ class TestbedConfig:
     mu: float = 1.0
     reward: str = 'absolute'     # 'absolute' (v2 form) or 'ratio' (v1 form)
     seed: int = 0
-    max_episode_steps: int = 500
+    # Revision 6 (spec §0): 500 (40% slack over the ~358-step fastest
+    # traverse) let a learned policy dawdle just below the corner's limit
+    # speed, nearly finish, and never risk a crash -- crash_rate was
+    # 0.00-0.01 across all 170 cells of the Revision 5 grid [observed]. 400
+    # (12% slack) forces an average of ~1.0 cells/step against the 1.2
+    # top tier, restoring "arrive fast and brake" as the only way to finish
+    # in time. A crawler still truncates unfinished (~824 steps needed at
+    # the slowest tier).
+    max_episode_steps: int = 400
     # T3's third route to recovering velocity (study design §5.1): a genuine
     # recurrent hidden state carried across the whole episode, as opposed to
     # a bounded stacking window. This is an architecture switch rather than a

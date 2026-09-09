@@ -120,7 +120,7 @@ def test_t4_is_30_runs_varying_only_first_corner_at():
     for cfg in configs.values():
         assert cfg.num_frames == 1 and cfg.include_velocity is False
         # Track and cap are NOT part of what this experiment varies.
-        assert cfg.length == 400 and cfg.max_episode_steps == 500
+        assert cfg.length == 400 and cfg.max_episode_steps == 400
 
 
 def test_t5_is_30_runs_of_an_inertia_by_observability_grid():

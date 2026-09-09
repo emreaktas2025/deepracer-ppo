@@ -11,6 +11,8 @@ import numpy as np
 import pytest
 
 from analysis.phase2_testbed_results import (
+    CRASH_RATE_PRECONDITION_THRESHOLD,
+    check_crash_rate_precondition,
     iqm,
     iqm_ci,
     iqm_diff_ci,
@@ -143,3 +145,61 @@ def test_load_experiment_groups_by_cell_and_sorts_by_seed(tmp_path, monkeypatch)
     assert set(by_cell) == {'ratio_k1', 'ratio_k4'}
     assert [r['seed'] for r in by_cell['ratio_k1']] == [0, 1]
     assert [r['seed'] for r in by_cell['ratio_k4']] == [0, 1]
+
+
+def _blind_record(crash_rate: float) -> dict:
+    return {
+        'config': {'include_velocity': False, 'num_frames': 1, 'policy': 'mlp'},
+        'crash_rate_final_window': crash_rate,
+    }
+
+
+def _non_blind_record(crash_rate: float, **cfg_overrides) -> dict:
+    cfg = {'include_velocity': False, 'num_frames': 1, 'policy': 'mlp'}
+    cfg.update(cfg_overrides)
+    return {'config': cfg, 'crash_rate_final_window': crash_rate}
+
+
+def test_crash_rate_precondition_passes_when_blind_arms_crash_materially():
+    loaded = {
+        'T1': {'ratio_k1': [_blind_record(0.3), _blind_record(0.25)]},
+        'T4': {'corner100': [_blind_record(0.15)]},
+    }
+    assert check_crash_rate_precondition(loaded) is True
+
+
+def test_crash_rate_precondition_fails_on_the_f4_near_zero_pattern():
+    # The actual Revision 5 grid's pattern: crash_rate 0.00-0.01 everywhere.
+    loaded = {
+        'T1': {'ratio_k1': [_blind_record(0.0), _blind_record(0.01)]},
+        'T4': {'corner100': [_blind_record(0.0)], 'corner150': [_blind_record(0.0)]},
+    }
+    assert check_crash_rate_precondition(loaded) is False
+
+
+def test_crash_rate_precondition_ignores_non_blind_cells():
+    # T3's explicit-velocity arm crashes plenty, but it is NOT the blind
+    # condition -- it must not paper over a near-zero blind crash rate.
+    loaded = {
+        'T1': {'absolute_k1': [_blind_record(0.0), _blind_record(0.0)]},
+        'T3': {
+            'explicit_velocity_k1': [_non_blind_record(0.9, include_velocity=True)],
+            'shuffled_k4': [_non_blind_record(0.8, num_frames=4, shuffle_frames=True)],
+            'gru_k1': [_non_blind_record(0.7, policy='gru')],
+        },
+    }
+    assert check_crash_rate_precondition(loaded) is False
+
+
+def test_crash_rate_precondition_fails_when_no_blind_cells_are_present():
+    loaded = {'T3': {'explicit_velocity_k1': [_non_blind_record(0.9, include_velocity=True)]}}
+    assert check_crash_rate_precondition(loaded) is False
+
+
+def test_crash_rate_precondition_threshold_is_documented_and_reused_by_the_gate():
+    # Keeps the analysis-layer precondition and the trained-agent gate
+    # script from silently drifting apart on what "materially non-zero"
+    # means.
+    import importlib
+    gate = importlib.import_module('testbed.validity_gate_trained')
+    assert CRASH_RATE_PRECONDITION_THRESHOLD == gate.THRESHOLD

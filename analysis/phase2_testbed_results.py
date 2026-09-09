@@ -541,9 +541,81 @@ def report_t5(rng: np.random.Generator) -> None:
 
 # --------------------------------------------------------------------------
 
+CRASH_RATE_PRECONDITION_THRESHOLD = 0.10
+# spec §0 Revision 6 / F4: crash_rate was 0.00-0.01 across every cell of the
+# Revision 5 grid because a learned policy found a degenerate "dawdle below
+# the corner's limit speed" escape the design didn't anticipate -- a null
+# result from a grid where nobody crashes is a statement about the
+# instrument, not about H_obs. This is the same 0.10 threshold and the same
+# reasoning as testbed/validity_gate_trained.py's THRESHOLD: an order of
+# magnitude above the observed noise floor, and far below the >50% majority
+# the deliberately-incompetent hand-written reference policy is held to.
+
+
+def check_crash_rate_precondition(loaded: dict[str, dict[str, list[dict]]]) -> bool:
+    """
+    Scans every loaded experiment's cells for the "purely blind" condition
+    (include_velocity=False, num_frames=1, policy='mlp' -- the strictest
+    form of blindness this environment expresses, and the condition T1's
+    k=1 cells, T2's k1 cell, T4's cells and T5's k=1 cells all share) and
+    checks the mean crash_rate_final_window across every seed of every such
+    cell against CRASH_RATE_PRECONDITION_THRESHOLD. Prints a prominent
+    banner if it fails. Returns True iff the precondition holds -- callers
+    print the arm verdicts regardless (they are still genuine descriptions
+    of what happened), but a False return means those verdicts must not be
+    read as evidence about H_obs, and the banner says so explicitly.
+    """
+    blind_crash_rates: list[float] = []
+    for sweep_dir, by_cell in loaded.items():
+        for cell_id, records in by_cell.items():
+            for r in records:
+                cfg = r.get('config', {})
+                if (cfg.get('include_velocity') is False
+                        and cfg.get('num_frames') == 1
+                        and cfg.get('policy', 'mlp') == 'mlp'):
+                    blind_crash_rates.append(r['crash_rate_final_window'])
+
+    print('\n' + '#' * 78)
+    print('# INSTRUMENT-VALIDITY PRECONDITION (spec §0 Revision 6)')
+    print('#' * 78)
+    if not blind_crash_rates:
+        print('  No purely-blind (include_velocity=False, num_frames=1, policy=mlp) cells')
+        print('  found in the loaded sweep data -- cannot check the precondition.')
+        print('#' * 78)
+        return False
+
+    mean_crash = float(np.mean(blind_crash_rates))
+    print(f'  Purely-blind cells found: {len(blind_crash_rates)} runs. '
+          f'Mean crash_rate_final_window = {mean_crash:.4f} '
+          f'(threshold >= {CRASH_RATE_PRECONDITION_THRESHOLD}).')
+    if mean_crash >= CRASH_RATE_PRECONDITION_THRESHOLD:
+        print('  PASSES: the blind arms crash at a materially non-zero rate. '
+              'Arm verdicts below may be read as evidence about H_obs.')
+        print('#' * 78)
+        return True
+
+    print('  FAILS. The pathology this testbed exists to manufacture -- crashing at a')
+    print('  corner the agent could not slow for -- occurred at a near-zero rate in the')
+    print('  blind arms. Per spec §0 Revision 6 / F4: a null result from a grid where')
+    print('  nobody crashes is a statement about the instrument, not about H_obs.')
+    print()
+    print('  >>> NONE OF THE ARM VERDICTS BELOW MAY BE READ AS EVIDENCE ABOUT H_obs. <<<')
+    print('  They are printed for the record only. See docs/findings/2026-09-08-')
+    print('  testbed-validity.md and the spec\'s §0 revision history before citing any')
+    print('  of them.')
+    print('#' * 78)
+    return False
+
+
 def main() -> None:
     print(__doc__)
-    t1_by_cell = load_experiment('T1')
+    all_loaded = {
+        sweep_dir: load_experiment(sweep_dir)
+        for sweep_dir in ('T1', 'T1_budget500k', 'T2', 'T3', 'T4', 'T5')
+    }
+    check_crash_rate_precondition(all_loaded)
+
+    t1_by_cell = all_loaded['T1']
     report_t1_budget_robustness(np.random.default_rng(RNG_SEED), np.random.default_rng(RNG_SEED))
     report_t2(np.random.default_rng(RNG_SEED))
     report_t3(np.random.default_rng(RNG_SEED), t1_by_cell if t1_by_cell else None)

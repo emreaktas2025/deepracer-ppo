@@ -132,7 +132,7 @@ def grid_t4() -> list[tuple[str, TestbedConfig, int]]:
     """
     Spec §5.1 T4: "first_corner_at in {100, 150, 200}, k=1", 10 seeds, 30
     runs. The only dimension that varies is `first_corner_at`; `length`
-    (400) and `max_episode_steps` (500) are left at their defaults for every
+    (400) and `max_episode_steps` (400, Revision 6) are left at their defaults for every
     cell, since the spec varies only the corner's position, not the track.
     """
     cells = []

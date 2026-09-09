@@ -101,24 +101,18 @@ def test_agent_learns_when_velocity_is_observable():
     # gradients together, and the critic needs time to fit before the
     # actor's effective step size stops being crushed by that shared clip.
     #
-    # Measured after R1 (inertia 0.96) + Revision 3's corrected config
-    # (length=400, first_corner_at=100, max_episode_steps=500 -- all
-    # defaults, no overrides here), same seed=0, total_timesteps=300_000:
-    #
-    #   include_velocity=True:  first-20 finish rate 0.75, last-20 1.00
-    #                           (mean length 492.55 -> 484.5, descriptive only)
-    #   include_velocity=False: first-20 finish rate 0.35, last-20 0.15
-    #                           (mean length 498.30 -> 499.65, descriptive only)
-    #
-    # Neither run's last-20 window contains a single crash (episode_terminated
-    # all-False in both) -- the blind run's 85% non-finish rate in the last
-    # window is idling out the cap, not crashing, which is exactly the
-    # C2/C3 dawdling optimum the length metric could not see through
-    # (Revision 2's finding). Finish rate separates the two runs cleanly:
-    # the observable agent learns to reliably complete the track (0.75 ->
-    # 1.00) while the blind agent's completion rate *falls* over training
-    # (0.35 -> 0.15) as it learns caution costs less than the risk of
-    # finishing blind.
+    # Numbers below (first-20/last-20 finish rate, ~0.75->1.00 observable vs.
+    # ~0.35->0.15 blind at seed=0/300k) were measured under the pre-Revision-6
+    # cap (max_episode_steps=500, 40% slack over the fastest traverse) and are
+    # now stale as *numbers* -- F4 found that cap let a blind policy dawdle to
+    # a near-zero crash rate across the whole grid, which is exactly the
+    # C2/C3-shaped failure mode this test's own history is about, one gate
+    # deeper. The cap default is now 400 (12% slack, Revision 6); this test
+    # does not override max_episode_steps, so it now runs at 400 and must be
+    # re-checked rather than assumed to still pass on the strength of the old
+    # numbers. What does NOT change: the assertion is still relative (observable
+    # strictly beats blind on finish rate), not a fixed threshold, so it stays
+    # meaningful regardless of the cap.
     #
     # What this assertion catches: an observable run whose last-20 finish
     # rate is not strictly better than the blind run's -- ruling out the

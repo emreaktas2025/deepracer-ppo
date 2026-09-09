@@ -1,0 +1,9 @@
+{
+  "seed": 0,
+  "crash_rate_final_window": 0.0,
+  "finish_rate_final_window": 0.0,
+  "n_episodes_final_window": 500,
+  "total_episodes": 5005,
+  "global_steps": 1999872,
+  "wall_clock_seconds": 462.6503930091858
+}
