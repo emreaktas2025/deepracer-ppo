@@ -1,6 +1,6 @@
 # Observability and the Plateau — Study Design
 
-**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 5** (2026-09-08)
+**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 6** (2026-09-09)
 
 > **Revision 2 changes the instrument after measuring that Revision 1's instrument could not
 > detect its own effect.** That is a move this study exists to be suspicious of, so what
@@ -191,6 +191,44 @@ It is recorded here, before the grid runs, so that if the sweep reproduces it th
 be presented as anything other than what it is: a pre-registered prediction that failed. n=3 and
 noisy, so it is a flag, not a finding. T2 and T3 are the arms that decide it.
 
+### Revision 6 — the grid tested the instrument, not the hypothesis
+
+The 170-run grid ran to completion at 2M steps. **`crash_rate` was 0.00-0.01 in every cell of
+every experiment** `[observed]` (`deepracer/sweeps/verdict.txt`). The pathology this testbed
+exists to manufacture — crashing at a corner the agent could not slow for — did not occur once.
+
+`mean_len` was 483-499 against a 500-step cap in every arm, so each cell was decided by whether
+the agent beat the clock, not by whether it could anticipate a corner.
+
+**Mechanism.** §5.0's gate passed because the hand-written reference policy drives flat out and
+crashes 20/20. Learned policies found a third option the gate cannot express: **dawdle just below
+the corner's limit speed**. They never crash, they mostly run out of clock, and frame depth is
+irrelevant to a task nobody is failing for the reason under study. The cap of 500 against a
+358-step fastest traverse left 40% slack — enough that a middling constant speed nearly finishes
+while never being fast enough to be at risk.
+
+**Consequence for the results already obtained.** T1's null, T2's flat curve in `k`, and T5's
+absent effect are **void as evidence about H_obs**. They say that in a task where nobody crashes,
+frame depth does not matter. T3's effects are real but are about finishing in time, not about
+shedding speed for a corner — which also explains why the shuffled capacity control fired:
+additional input width helps a speed-regulation race irrespective of temporal order. None of
+these verdicts may be reported as bearing on H_obs.
+
+**Changes.**
+
+| Change | Reasoning |
+|---|---|
+| `max_episode_steps` 500 → **400** | 12% slack over the 358-step fastest traverse, against 40% now. The agent must then average ~1.0 cells/step against a 1.2 top tier, so it must arrive at the corner fast and brake — restoring crashing as the failure mode. |
+| **§5.0's gate must run a *trained* agent** | A gate that exercises only a hand-written policy cannot detect a degenerate strategy that *learning* discovers. A blind policy trained to convergence must still crash at a materially non-zero rate. The reference-policy check is retained as a necessary but insufficient precondition. |
+| **Crash rate becomes an interpretation precondition** | Every grid reports `crash_rate` per cell, and a non-zero crash rate in the blind arms is required before any T-arm verdict may be read as evidence about H_obs. A null from a grid where nothing crashed is a statement about the instrument. |
+
+**The pattern across three failures, which belongs in the write-up.** Revision 1: velocity hidden
+but irrelevant. Revision 3: the corner too close for the agent to have reached speed. Revision 6:
+crashes avoidable by dawdling. Each time the validity check tested *a property the designer
+reasoned about* rather than *what a trained agent actually does*, and each time the gap was found
+only by measurement. That is a sharper methodological finding than any individual fix, and it is
+the same class of error as the one the paper's central claim describes.
+
 ---
 
 ## 1. Claim
@@ -334,10 +372,30 @@ marginal; optional stopping is the error class this paper is about.
 
 ### 5.3 Zero-compute prior check
 
-Before any run: using waypoint geometry in `configs/racing_lines/`, compute the step index
-of the first curvature-limited corner on `reInvent2019_wide` at v1's observed speeds, and
-compare with the observed ~34-step ceiling. Agreement is prior confirmation at no cost;
-disagreement weakens H_obs before a single PACE hour is spent, which is the point.
+**Run, and reported here** `[observed]` (`analysis/phase2a_geometry_check.py`,
+`docs/geometry_check_result.txt`). Using waypoint geometry in `configs/racing_lines/`, the step
+index of the first curvature-limited corner on `reInvent2019_wide` was computed at v1's observed
+speeds and compared with the observed ~34-step ceiling.
+
+**Result: no limiting corner exists**, for any of the 12 swept (cruise speed, friction)
+combinations. The tightest corner on the track is waypoint 102 at radius 0.609 m, permitting
+1.89-2.68 m/s across the swept friction range — above every v1 speed tier. There is no
+predicted-steps figure to compare against, and the friction operationalisation is refuted.
+
+**The friction model was the wrong failure model.** DeepRacer terminates on
+`is_offtrack or not all_wheels_on_track` (`configs/reward_function.py:38`) — a geometric
+off-track event, not lateral slip — and the action space couples speed to steering authority
+(±30° at 0.5 m/s, ±10° at 1.2 m/s, `configs/agent_params.json`). Recomputed under a kinematic
+bicycle limit (`R = L/tan(δ_max)`, `L = 0.165 m` **assumed, not measured**): the 0.5 and 0.8 m/s
+tiers can negotiate every corner, while the 1.2 m/s tier's 0.936 m minimum radius is exceeded
+from **waypoint 25** onward — 22.5% of the lap, ~60 steps at the observed progress rate, against
+an observed plateau of 34 steps. Right order of magnitude, ~1.8x late.
+
+**Status: the quantitative prediction is not confirmed on the DeepRacer tier.** Whether to drop
+it there and retain it only in the testbed (where the crash model is defined by construction), or
+to re-pre-register the kinematic form with wheelbase and simulator timestep *measured* rather than
+assumed, is an open decision. It is recorded here rather than resolved, because restating a
+prediction after seeing the data is the error this study exists to name.
 
 ## 6. Evaluation and statistics
 
