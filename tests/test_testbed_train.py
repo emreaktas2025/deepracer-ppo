@@ -3,7 +3,15 @@ import itertools
 import pytest
 
 from testbed.env import TestbedConfig
-from testbed.train import train, final_window_mean_length, finish_rate, TrainResult
+from testbed.train import (
+    TrainResult,
+    crash_rate,
+    final_window_indices,
+    final_window_mean_length,
+    finish_rate,
+    mean_crash_position,
+    train,
+)
 
 
 def test_short_run_completes_and_records_episodes():
@@ -147,3 +155,87 @@ def test_seeds_are_reproducible():
     b = train(cfg=TestbedConfig(length=100, first_corner_at=30),
               total_timesteps=2048, seed=3)
     assert a.episode_lengths == b.episode_lengths
+
+
+def test_episode_end_positions_are_recorded_and_parallel_to_lengths():
+    result = train(
+        cfg=TestbedConfig(length=100, first_corner_at=30),
+        total_timesteps=4096, seed=0,
+    )
+    assert len(result.episode_end_positions) == len(result.episode_lengths)
+    # Every recorded position must be a real cell on the track, never the
+    # env.step()-only-key-present default sentinel of -1.
+    assert all(0 <= p < 100 for p in result.episode_end_positions)
+
+
+def test_final_window_indices_matches_the_documented_step_based_window():
+    # Same fixture as the primary-endpoint test above: the correct step-based
+    # window (steps >= 4950 of 5500) picks out only the last 2 (long)
+    # episodes, indices 108 and 109 of the 110-episode list.
+    lengths = [5] * 100 + [500] * 10
+    end_steps = list(itertools.accumulate(lengths))
+    result = TrainResult(
+        episode_lengths=lengths,
+        episode_returns=[0.0] * len(lengths),
+        episode_end_steps=end_steps,
+        global_steps=end_steps[-1],
+    )
+    idx = final_window_indices(result, fraction=0.1)
+    assert idx == [108, 109]
+
+
+def test_final_window_indices_falls_back_to_the_last_episode_when_empty():
+    result = TrainResult(
+        episode_lengths=[1000], episode_returns=[1.0], episode_end_steps=[1000],
+        global_steps=1000,
+    )
+    idx = final_window_indices(result, fraction=0.1, total_timesteps=2000)
+    assert idx == [0]
+
+
+def test_crash_rate_on_a_hand_built_case():
+    assert crash_rate([True, True, False, False]) == pytest.approx(0.5)
+    assert crash_rate([]) == 0.0
+    assert crash_rate([False, False, False]) == 0.0
+    assert crash_rate([True, True, True]) == 1.0
+
+
+def test_mean_crash_position_only_averages_over_actual_crashes():
+    # Two crashes (positions 40 and 60), one finish (position 99, terminated
+    # False) and one cap-truncation (position 55, terminated False): the
+    # finish and the truncation must not leak into the crash-position mean.
+    positions = [40, 99, 60, 55]
+    terminated = [True, False, True, False]
+    assert mean_crash_position(positions, terminated) == pytest.approx((40 + 60) / 2)
+
+
+def test_mean_crash_position_is_none_not_zero_when_no_crashes_occurred():
+    # A window with zero crashes is a materially different fact than "crashed
+    # at position 0" -- callers (the sweep, the analysis) must be able to
+    # tell the two apart rather than silently averaging an empty list to 0.0.
+    assert mean_crash_position([10, 20, 30], [False, False, False]) is None
+
+
+@pytest.mark.slow
+def test_gru_policy_trains_and_reports_the_same_fields_as_the_mlp_policy():
+    # T3's third route to velocity (spec §5.1). Not a claim that it escapes
+    # the plateau -- just that the recurrent path runs to completion, is
+    # reproducible, and reports every field the sweep depends on, the same
+    # contract test_short_run_completes_and_records_episodes checks for MLP.
+    cfg = TestbedConfig(length=100, first_corner_at=30, num_frames=1,
+                         include_velocity=False, policy='gru')
+    result = train(cfg=cfg, total_timesteps=4096, seed=0)
+    assert result.global_steps == 4096
+    assert len(result.episode_lengths) > 0
+    for field in ('episode_returns', 'episode_end_steps', 'episode_terminated',
+                  'episode_finished', 'episode_end_positions'):
+        assert len(getattr(result, field)) == len(result.episode_lengths)
+
+    a = train(cfg=cfg, total_timesteps=4096, seed=7)
+    b = train(cfg=cfg, total_timesteps=4096, seed=7)
+    assert a.episode_lengths == b.episode_lengths
+
+
+def test_unknown_policy_kind_is_rejected():
+    with pytest.raises(ValueError):
+        train(cfg=TestbedConfig(policy='transformer'), total_timesteps=512, seed=0)

@@ -41,6 +41,14 @@ class TestbedConfig:
     reward: str = 'absolute'     # 'absolute' (v2 form) or 'ratio' (v1 form)
     seed: int = 0
     max_episode_steps: int = 500
+    # T3's third route to recovering velocity (study design §5.1): a genuine
+    # recurrent hidden state carried across the whole episode, as opposed to
+    # a bounded stacking window. This is an architecture switch rather than a
+    # physical environment parameter, but it lives here so a sweep cell stays
+    # a single (cell_id, TestbedConfig, seed) tuple (S1) instead of a second,
+    # parallel "policy kind" argument threaded everywhere a cell is passed
+    # around. train.py dispatches on it; the environment itself is unaffected.
+    policy: str = 'mlp'          # 'mlp' or 'gru'
 
     # Not a pytest test class — it just happens to start with "Test". Silences
     # PytestCollectionWarning without renaming the (already widely-used) class.
@@ -152,5 +160,15 @@ class RacingTestbedEnv(gym.Env):
         obs = self._stack.step(self._frame())
         info: dict = {'progress_pct': self._progress_pct()}
         if terminated or truncated:
-            info['episode'] = {'l': self._steps, 'r': self._return, 'finished': finished}
+            # `position`: the cell index the episode ended at -- required by
+            # T4 (spec §0 Revision 4), which regresses mean *crash* position
+            # (i.e. this value on the subset of episodes where `terminated`
+            # is True) on `first_corner_at` and predicts slope ~= 1. Recorded
+            # for every episode, not just crashes, since finishes and cap
+            # truncations are informative positions too (a finish should sit
+            # at length-1; a cap truncation short of it is a stalled crawl).
+            info['episode'] = {
+                'l': self._steps, 'r': self._return, 'finished': finished,
+                'position': self._position,
+            }
         return obs, reward, terminated, truncated, info

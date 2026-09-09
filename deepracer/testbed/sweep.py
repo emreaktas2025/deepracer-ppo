@@ -1,0 +1,285 @@
+"""
+Sweep runner for the pre-registered T1-T5 testbed grid.
+
+Source of truth for the grid is `docs/specs/2026-09-08-observability-plateau-
+study-design.md` §5.1 -- each `grid_t*` function below is a direct transcription
+of one row of that table, not a re-derivation from any summary of it. Read the
+docstring on each grid function next to the spec row it encodes if the two
+need to be checked against each other.
+
+Design decisions made here that the spec does not spell out at field level,
+recorded so they are auditable rather than silent:
+
+- **Reward form for T3/T4/T5.** Only T1 (the reward x observability confound)
+  and T2 ("v1 reward held") name a reward form explicitly. T3, T4 and T5 do
+  not, so they use `TestbedConfig`'s own default (`reward='absolute'`, the v2
+  form) rather than an inferred value -- the same default the testbed's own
+  learning-gate test (`test_agent_learns_when_velocity_is_observable`) trains
+  under.
+- **`TestbedConfig.seed` is left at its default (0) everywhere; the swept
+  seed axis is `train()`'s `seed` argument.** `TestbedConfig.seed` only seeds
+  the mild post-corner curvature (`make_track`) and the env's own RNG at
+  construction; the corner position and the pre-corner approach -- the part
+  of the geometry every hypothesis in this study is actually about -- do not
+  depend on it. Varying it per seed would let T4's corner-position comparison
+  be confounded by unrelated post-corner track noise across seeds. `train()`'s
+  `seed` argument (which seeds Python/NumPy/Torch and the env's `reset`) is
+  the axis the existing `test_seeds_are_reproducible` test already treats as
+  "the seed", so this follows that convention rather than inventing a second
+  one.
+- **T1/T2/T4/T5 hold `include_velocity=False`.** Only T3's "explicit
+  velocity" arm turns it on; everywhere else, observability is manipulated
+  through frame count (`num_frames`), matching each row's own "obs {k=...}"
+  or "k=..." phrasing.
+
+Every run's full config, seed and endpoint statistics are written to
+`deepracer/sweeps/<experiment>/<cell_id>__seed<seed>.json`, one file per
+run, keyed by (experiment, cell_id, seed) via the file name. A run whose file
+already exists is skipped without being retrained, which is what makes an
+interrupted sweep resumable at the level of individual runs rather than
+whole experiments.
+"""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+
+_TESTBED_ROOT = Path(__file__).resolve().parent.parent   # deepracer/
+if str(_TESTBED_ROOT) not in sys.path:
+    sys.path.insert(0, str(_TESTBED_ROOT))
+
+from testbed.env import TestbedConfig  # noqa: E402
+
+BUDGET = 300_000                      # spec §0 Revision 4
+DEFAULT_WORKERS = 8                   # 8 performance cores on the target machine
+SWEEP_DIR = _TESTBED_ROOT / 'sweeps'
+WINDOW_FRACTION = 0.1                 # final 10% of steps -- spec §6 primary endpoint window
+
+SEEDS_10 = tuple(range(10))
+SEEDS_5 = tuple(range(5))
+
+
+def _cells(cell_id: str, overrides: dict, seeds: tuple[int, ...]) -> list[tuple[str, TestbedConfig, int]]:
+    return [(cell_id, TestbedConfig(**overrides), seed) for seed in seeds]
+
+
+def grid_t1() -> list[tuple[str, TestbedConfig, int]]:
+    """
+    Spec §5.1 T1: "reward {v1 ratio, v2 absolute} x obs {k=1, k=4}", 10 seeds,
+    40 runs. The exact 2x2 that commit af4ee8b changed jointly -- the only
+    dimensions that vary are `reward` and `num_frames`.
+    """
+    cells = []
+    for reward in ('ratio', 'absolute'):
+        for k in (1, 4):
+            cells += _cells(
+                f'{reward}_k{k}',
+                dict(reward=reward, num_frames=k, include_velocity=False),
+                SEEDS_10,
+            )
+    assert len(cells) == 40
+    return cells
+
+
+def grid_t2() -> list[tuple[str, TestbedConfig, int]]:
+    """
+    Spec §5.1 T2: "k in {1,2,3,4}, v1 reward held", 10 seeds, 40 runs. The
+    only dimension that varies is `num_frames`; reward is held at 'ratio'
+    (v1) across all four cells, per the row's explicit "held".
+    """
+    cells = []
+    for k in (1, 2, 3, 4):
+        cells += _cells(
+            f'k{k}',
+            dict(reward='ratio', num_frames=k, include_velocity=False),
+            SEEDS_10,
+        )
+    assert len(cells) == 40
+    return cells
+
+
+def grid_t3() -> list[tuple[str, TestbedConfig, int]]:
+    """
+    Spec §5.1 T3: "k=1 + explicit velocity . k=4 shuffled . GRU at k=1", 10
+    seeds, 30 runs. Three arms, each a single-dimension change from a common
+    blind-k=1-MLP baseline (that baseline itself is not re-run here -- it is
+    T2's k=1 cell):
+
+      - explicit_velocity_k1: include_velocity=True only.
+      - shuffled_k4:           num_frames=4, shuffle_frames=True only.
+      - gru_k1:                policy='gru' only (num_frames stays 1).
+    """
+    cells = []
+    cells += _cells('explicit_velocity_k1', dict(num_frames=1, include_velocity=True), SEEDS_10)
+    cells += _cells('shuffled_k4', dict(num_frames=4, include_velocity=False, shuffle_frames=True), SEEDS_10)
+    cells += _cells('gru_k1', dict(num_frames=1, include_velocity=False, policy='gru'), SEEDS_10)
+    assert len(cells) == 30
+    return cells
+
+
+def grid_t4() -> list[tuple[str, TestbedConfig, int]]:
+    """
+    Spec §5.1 T4: "first_corner_at in {100, 150, 200}, k=1", 10 seeds, 30
+    runs. The only dimension that varies is `first_corner_at`; `length`
+    (400) and `max_episode_steps` (500) are left at their defaults for every
+    cell, since the spec varies only the corner's position, not the track.
+    """
+    cells = []
+    for corner in (100, 150, 200):
+        cells += _cells(
+            f'corner{corner}',
+            dict(first_corner_at=corner, num_frames=1, include_velocity=False),
+            SEEDS_10,
+        )
+    assert len(cells) == 30
+    return cells
+
+
+def grid_t5() -> list[tuple[str, TestbedConfig, int]]:
+    """
+    Spec §5.1 T5: "inertia in {0, 0.75, 0.96} x k in {1,4}", 5 seeds, 30 runs.
+    The only dimensions that vary are `inertia` and `num_frames`.
+    """
+    cells = []
+    for inertia in (0.0, 0.75, 0.96):
+        for k in (1, 4):
+            cells += _cells(
+                f'inertia{inertia}_k{k}',
+                dict(inertia=inertia, num_frames=k, include_velocity=False),
+                SEEDS_5,
+            )
+    assert len(cells) == 30
+    return cells
+
+
+GRIDS = {'T1': grid_t1, 'T2': grid_t2, 'T3': grid_t3, 'T4': grid_t4, 'T5': grid_t5}
+
+
+def result_path(experiment: str, cell_id: str, seed: int) -> Path:
+    return SWEEP_DIR / experiment / f'{cell_id}__seed{seed}.json'
+
+
+def _run_one(job: tuple[str, str, dict, int, int]) -> tuple[str, str]:
+    """
+    Worker entry point. Runs exactly one (experiment, cell_id, seed) and
+    writes its result file. Executed in a separate process, so all imports
+    it needs are re-done here rather than assumed from the parent's state.
+    """
+    experiment, cell_id, cfg_dict, seed, budget = job
+    path = result_path(experiment, cell_id, seed)
+    if path.exists():
+        return str(path), 'skipped'
+
+    import torch
+    # Multi-threaded BLAS makes reduction order nondeterministic across
+    # processes, which would break run-to-run reproducibility -- every
+    # worker must do this before any tensor op.
+    torch.set_num_threads(1)
+
+    from testbed.env import TestbedConfig as _TestbedConfig
+    from testbed.train import (
+        crash_rate, final_window_indices, finish_rate, mean_crash_position, train,
+    )
+
+    cfg = _TestbedConfig(**cfg_dict)
+    t0 = time.time()
+    result = train(cfg=cfg, total_timesteps=budget, seed=seed)
+    wall_clock_seconds = time.time() - t0
+
+    idx = final_window_indices(result, fraction=WINDOW_FRACTION, total_timesteps=budget)
+    finished_w = [result.episode_finished[i] for i in idx]
+    lengths_w = [result.episode_lengths[i] for i in idx]
+    terminated_w = [result.episode_terminated[i] for i in idx]
+    positions_w = [result.episode_end_positions[i] for i in idx]
+
+    record = {
+        'experiment': experiment,
+        'cell_id': cell_id,
+        'seed': seed,
+        'config': cfg_dict,
+        'budget': budget,
+        'window_fraction': WINDOW_FRACTION,
+        'finish_rate': finish_rate(finished_w),
+        'mean_length_final_window': (
+            float(sum(lengths_w) / len(lengths_w)) if lengths_w else 0.0
+        ),
+        'crash_rate_final_window': crash_rate(terminated_w),
+        'mean_crash_position_final_window': mean_crash_position(positions_w, terminated_w),
+        'total_episodes': len(result.episode_lengths),
+        'global_steps': result.global_steps,
+        'wall_clock_seconds': wall_clock_seconds,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix('.json.tmp')
+    tmp_path.write_text(json.dumps(record, indent=2))
+    tmp_path.rename(path)   # write-then-rename: a killed worker never leaves a partial result file
+    return str(path), 'done'
+
+
+def build_jobs(experiments: list[str], budget: int) -> list[tuple[str, str, dict, int, int]]:
+    jobs = []
+    for experiment in experiments:
+        for cell_id, cfg, seed in GRIDS[experiment]():
+            jobs.append((experiment, cell_id, dataclasses.asdict(cfg), seed, budget))
+    return jobs
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        '--experiment', choices=list(GRIDS) + ['all'], default='all',
+        help='Which experiment to run (default: all).',
+    )
+    parser.add_argument('--workers', type=int, default=DEFAULT_WORKERS)
+    parser.add_argument('--budget', type=int, default=BUDGET)
+    parser.add_argument(
+        '--dry-run', action='store_true',
+        help='Print cell/run counts per experiment and exit without training.',
+    )
+    args = parser.parse_args()
+
+    experiments = list(GRIDS) if args.experiment == 'all' else [args.experiment]
+
+    if args.dry_run:
+        total = 0
+        for experiment in experiments:
+            cells = GRIDS[experiment]()
+            n_cells = len({c[0] for c in cells})
+            n_runs = len(cells)
+            total += n_runs
+            print(f'{experiment}: {n_cells} cells, {n_runs} runs')
+        print(f'TOTAL: {total} runs')
+        return
+
+    jobs = build_jobs(experiments, args.budget)
+    pending = [job for job in jobs if not result_path(job[0], job[1], job[3]).exists()]
+    skipped = len(jobs) - len(pending)
+    print(f'{len(jobs)} runs requested, {skipped} already done, {len(pending)} to run '
+          f'with {args.workers} workers.')
+
+    if not pending:
+        print('Nothing to do.')
+        return
+
+    t_start = time.time()
+    done = 0
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        futures = {pool.submit(_run_one, job): job for job in pending}
+        for future in as_completed(futures):
+            experiment, cell_id, _, seed, _ = futures[future]
+            path, status = future.result()
+            done += 1
+            elapsed = time.time() - t_start
+            print(f'[{done}/{len(pending)}] {experiment}/{cell_id} seed={seed} '
+                  f'-> {status} ({elapsed:.0f}s elapsed)')
+
+    print(f'Sweep chunk complete: {len(pending)} runs in {time.time() - t_start:.0f}s.')
+
+
+if __name__ == '__main__':
+    main()

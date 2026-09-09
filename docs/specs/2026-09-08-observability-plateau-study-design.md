@@ -1,6 +1,6 @@
 # Observability and the Plateau — Study Design
 
-**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 4** (2026-09-08)
+**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 5** (2026-09-08)
 
 > **Revision 2 changes the instrument after measuring that Revision 1's instrument could not
 > detect its own effect.** That is a move this study exists to be suspicious of, so what
@@ -138,6 +138,58 @@ cap, so the prediction is restated in the quantity that does: **the mean track p
 a blind agent crashes should equal the corner's position, and move with it.** This is the same
 mechanism claim — the hypothesis predicts *where* failure occurs, not merely that it does — in
 the variable the instrument now measures.
+
+### Revision 5 — the budget, measured rather than asserted
+
+Revision 4 set 300,000 steps on a validity argument. A calibration run — 4 arms x 3 seeds x
+1,200,000 steps, finish rate in 100k windows `[observed]` — shows that was too low, and shows
+something else besides.
+
+| arm | first-half mean (0-600k) | second-half mean (600k-1.2M) |
+|---|---|---|
+| `k=1` + explicit velocity | 0.803 | 0.888 |
+| `k=1` blind | 0.496 | 0.520 |
+| `k=4` ordered stacking | 0.568 | **0.450** |
+| GRU at `k=1` | 0.440 | 0.499 |
+
+**No arm converges** under the pre-declared criterion (three consecutive windows moving < 0.05);
+window-to-window swings of 0.15-0.40 are routine in every arm. The **GRU is decisive for the
+budget**: one seed of three escapes to a 1.00 finish rate, and only from ~900k onward; the other
+two have not clearly escaped by 1.2M `[observed]`. An arm the design expects to be slowest was
+being given a budget at which it had not started.
+
+**Production budget: 2,000,000 steps** — roughly twice the only escape signal observed. Measured
+cost ~510 s per run, ~24 CPU-hours for the grid, ~3 hours wall-clock at 8 workers. Compute is
+not a binding constraint here and under-budgeting is a known confound of this project's own
+history, so the budget is set generously rather than tightly.
+
+**Budget-robustness check, pre-registered.** T1 is additionally run at **500,000** steps. The
+conclusions must not depend on the budget; if the T1 verdict differs between 500k and 2M, that
+divergence is itself the finding and is reported as such rather than resolved by preferring one.
+
+**Two caveats recorded rather than resolved.** (a) The calibration sliced a *single* run whose
+learning rate anneals across its whole 1.2M-step span, so a window at 600k trains under a
+half-annealed LR and is **not** equivalent to a dedicated 600k run's end state. The windows are
+a lower bound on how quickly a dedicated shorter run settles, not a readout of it. (b) At n=3,
+100k-window finish rate is too noisy to resolve a 0.05 threshold; the production endpoint (final
+10% of *steps*, pooling far more episodes, at 10 seeds) is materially more robust, and the grid
+uses it.
+
+### Revision 5 — a signal that may refute H_obs, flagged before the grid runs
+
+The calibration's most consequential number is not the budget. **Frame stacking performed worse
+than no stacking**: `k=4` ordered fell to 0.450 while `k=1` blind sat at 0.520, and explicit
+velocity reached 0.888 `[observed]`.
+
+If that survives the grid at 10 seeds, it means velocity information *does* govern performance —
+supplied directly it nearly doubles finish rate — while **frame stacking fails to recover it**.
+That is not the study's predicted outcome. H_obs as stated in §3 holds that stacking resolves
+the failure "by making velocity recoverable as a finite difference of positions"; this would say
+the finite difference is available in principle and the network does not extract it.
+
+It is recorded here, before the grid runs, so that if the sweep reproduces it the result cannot
+be presented as anything other than what it is: a pre-registered prediction that failed. n=3 and
+noisy, so it is a flag, not a finding. T2 and T3 are the arms that decide it.
 
 ---
 
