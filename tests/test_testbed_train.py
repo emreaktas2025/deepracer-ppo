@@ -72,37 +72,85 @@ def test_primary_endpoint_falls_back_to_the_last_episode_when_the_window_is_empt
 
 @pytest.mark.slow
 def test_agent_learns_when_velocity_is_observable():
-    # THE acceptance gate for the whole testbed. With speed in the observation
-    # the task is a straightforward MDP, so episodes must get longer. If this
-    # fails, no result from this environment means anything.
+    # THE acceptance gate for the whole testbed. Revision 1's version of this
+    # gate compared only ONE condition (include_velocity=True) against a
+    # fixed "+5" threshold, which is exactly what let it pass with velocity
+    # HIDDEN too (docs/findings/2026-09-08-testbed-validity.md C3: blind
+    # Delta +73.8 > observable Delta +64.1 -- the blind run did better, and
+    # the gate could not tell). Revision 2 runs both conditions, same seed,
+    # config and budget, flipping only include_velocity, and requires the
+    # observable run to beat the blind run -- not merely improve on its own
+    # first 20 episodes.
     #
-    # Budget is 300_000 steps, not the original 60_000, because of a diagnosed
-    # mechanism, not because 60k failed and a bigger number happened to pass:
-    # ppo_core.ppo_update runs one nn.utils.clip_grad_norm_ over the whole
-    # agent (shared trunk + actor + critic together). The testbed's absolute
-    # reward is un-normalised and accumulates to GAE returns of ~10-15 over a
-    # ~300-step episode, so against a freshly-initialised critic the value-loss
-    # gradient is roughly two orders of magnitude larger than the policy
-    # gradient (measured: actor grad norm 0.151 pre-clip -> 0.00385 post-clip,
-    # a ~40x cut from clipping dominated by the critic). Until the critic fits
-    # well enough for its gradient to stop dominating the shared clip, the
-    # actor's effective step size is tiny: entropy stayed pinned at ln(3) =
-    # 1.0986 (uniform over 3 actions) and approx_kl stayed in [0.00000,
-    # 0.00008] for all 117 updates of a 60k-step run, which measured Δ = -15.1
-    # between the first and last 20 episodes (a regression, not noise near a
-    # threshold). An unmodified run of the same seed/config/hyperparameters
-    # extended to 300_000 steps (585 updates) gives the critic time to
-    # converge and the actor time to act on the freed-up gradient budget:
-    # Δ = +78.6 (302.3 -> 380.9), comfortably past the +5 gate. Nothing about
-    # the environment, network, or hyperparameters changed between those two
-    # runs — only the step budget did.
-    cfg = TestbedConfig(
-        length=300, first_corner_at=60, include_velocity=True, num_frames=1
+    # Budget is 300_000 steps (not 60_000) for the reason recorded in the
+    # git history of this test: ppo_core.ppo_update clips actor and critic
+    # gradients together, and the critic needs time to fit before the
+    # actor's effective step size stops being crushed by that shared clip.
+    #
+    # Measured after R1 (inertia 0.96) + R2 (max_episode_steps=400), same
+    # seed=0, cfg = TestbedConfig(length=300, first_corner_at=60,
+    # num_frames=1), total_timesteps=300_000:
+    #
+    #   include_velocity=True:  first-20 mean 380.85, last-20 mean 345.45
+    #                           (Delta -35.4 -- episodes got SHORTER)
+    #   include_velocity=False: first-20 mean 381.90, last-20 mean 400.00
+    #                           (Delta +18.1 -- episodes got LONGER)
+    #
+    # Neither run's last-20 window contains a single crash (episode_terminated
+    # is all-False in both). What actually happened, read off episode_lengths
+    # directly: every one of the observable run's last 20 episodes ends
+    # below the 400-step cap (337-356 steps) -- it is finishing the 300-cell
+    # track, faster than at the start of training. Every one of the blind
+    # run's last 20 episodes is exactly 400 -- max_episode_steps -- it has
+    # learned to never crash and never finish, just idle to the cap. That is
+    # the C2/C3 dawdling optimum surviving R2 in a new form: the cap bounds
+    # it at a fixed length instead of letting it grow unboundedly, but it is
+    # still reward-optimal-looking enough for the velocity-blind agent to
+    # find it, and it is indistinguishable from "textbook capacity" once you
+    # only look at whether length went up.
+    #
+    # Consequence: under raw episode length, the blind run's number goes UP
+    # and the observable run's number goes DOWN, so no length-based
+    # assertion of "observable beats blind" can be satisfied by what was
+    # actually measured. This is reported, not patched around by inertia or
+    # by fitting a different threshold -- see spec Revision 2 §0 and the
+    # task's explicit instruction not to search upward through inertia
+    # values. The assertion below is written against the real numbers and is
+    # expected to fail; a fix (if the project owner decides one is needed)
+    # is a reward or endpoint change, which is outside this task's scope
+    # (reward functions are on the must-not-touch list).
+    #
+    # What this assertion would catch if it passed: an observable run whose
+    # *trained* policy (last-20 window) is unambiguously better than the
+    # blind run's trained policy on the one number this testbed's primary
+    # endpoint is built from (mean episode length, final-10%-of-steps
+    # window) -- ruling out exactly the C3 failure mode where a hidden
+    # dependent variable (speed) makes the blind condition look equal or
+    # better.
+    common = dict(length=300, first_corner_at=60, num_frames=1)
+    observable = train(
+        cfg=TestbedConfig(include_velocity=True, **common),
+        total_timesteps=300_000, seed=0,
     )
-    result = train(cfg=cfg, total_timesteps=300_000, seed=0)
-    first = result.episode_lengths[:20]
-    last = result.episode_lengths[-20:]
-    assert sum(last) / len(last) > sum(first) / len(first) + 5
+    blind = train(
+        cfg=TestbedConfig(include_velocity=False, **common),
+        total_timesteps=300_000, seed=0,
+    )
+
+    obs_first, obs_last = observable.episode_lengths[:20], observable.episode_lengths[-20:]
+    blind_first, blind_last = blind.episode_lengths[:20], blind.episode_lengths[-20:]
+    obs_last_mean = sum(obs_last) / len(obs_last)
+    blind_last_mean = sum(blind_last) / len(blind_last)
+
+    assert obs_last_mean > blind_last_mean, (
+        f'observable last-20 mean length {obs_last_mean:.1f} does not beat '
+        f'blind last-20 mean length {blind_last_mean:.1f} '
+        f'(observable first-20 {sum(obs_first)/len(obs_first):.1f}, '
+        f'blind first-20 {sum(blind_first)/len(blind_first):.1f}) -- the '
+        f'learning gate cannot discriminate at inertia=0.96; report BLOCKED '
+        f'with these four numbers rather than adjusting inertia or the '
+        f'assertion (spec Revision 2 §0).'
+    )
 
 
 def test_seeds_are_reproducible():

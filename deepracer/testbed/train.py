@@ -23,6 +23,14 @@ class TrainResult:
     episode_lengths: list[int] = field(default_factory=list)
     episode_returns: list[float] = field(default_factory=list)
     episode_end_steps: list[int] = field(default_factory=list)
+    # Diagnostic only -- not consumed by final_window_mean_length or any
+    # reward path. Distinguishes *why* an episode ended (crash vs. reaching
+    # the end of the track vs. hitting max_episode_steps), because episode
+    # length alone is ambiguous once a step cap exists: a short episode can
+    # mean "crashed early" (bad) or "finished fast" (good), and a long one
+    # can mean "survived longer before crashing" (partial) or "never
+    # finished, idled to the cap" (gave up).
+    episode_terminated: list[bool] = field(default_factory=list)
     global_steps: int = 0
 
 
@@ -146,6 +154,7 @@ def train(
                     result.episode_lengths.append(int(episode['l']))
                     result.episode_returns.append(float(episode['r']))
                     result.episode_end_steps.append(result.global_steps)
+                    result.episode_terminated.append(bool(terminated))
                     if writer:
                         writer.add_scalar(
                             'charts/episodic_length', episode['l'],
