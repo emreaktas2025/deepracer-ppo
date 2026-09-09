@@ -1,12 +1,60 @@
 # Observability and the Plateau — Study Design
 
-**Date:** 2026-09-08 · **Status:** approved, pre-registration
+**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 2** (2026-09-08)
+
+> **Revision 2 changes the instrument after measuring that Revision 1's instrument could not
+> detect its own effect.** That is a move this study exists to be suspicious of, so what
+> changed, why, and on what evidence is recorded in §0 rather than folded silently into the
+> text. No cell had been run when this revision was written; the evidence is entirely from
+> the testbed's own construction, not from any experimental result.
+
 **Supersedes:** `docs/specs/2026-08-29-plateau-ablation-design.md`, whose three-cell
 single-seed ablation is absorbed here as cells C/A/B of a larger, multi-seed
 confirmation stage. The pre-declared criteria in that document carry forward
 **unchanged**; they were written before any data existed and are not revised here.
 
 **Target output:** an arXiv preprint (cs.LG), plus a reproducible artifact repository.
+
+---
+
+## 0. Revision 2 — why the instrument changed
+
+Revision 1's testbed was built, tested and behaves exactly as specified. It does not
+instantiate the pathology. Three measurements, all `[observed]` and recorded in full at
+`docs/findings/2026-09-08-testbed-validity.md`:
+
+1. **A velocity-blind, single-frame, memoryless policy survives every configured cell.**
+   "Brake if any ray shows the corner, else full speed" completes `corner@40/inertia 0.75`
+   (179 steps), `corner@60` (261), and `corner@120/inertia 0.90` (182), never crashing.
+   Cause: braking from 1.2 m/s below the 0.990 m/s limit costs **1.92 cells** at inertia 0.75,
+   against a **sensor horizon of 8 cells**. Velocity was hidden but irrelevant, so T1-T3 had
+   no effect to detect and T5's falsification condition was vacuous.
+
+2. **Both reward forms made the slowest tier optimal.** Constant-tier returns under
+   `absolute`: 198.0 / 124.0 / 3.3 for tiers 0.5 / 0.8 / 1.2. The endpoint's global maximum
+   (401 steps) was attained by *always slowest* — a constant policy needing no observation.
+   Under `ratio` the returns were 190.7 / 187.8 / 30.5, i.e. **the v1 rate form was already
+   speed-neutral**; only the cumulative `absolute` form penalised speed.
+
+3. **The acceptance gate passed with velocity hidden.** Same config, seed and budget,
+   flipping only `include_velocity`: observable Δ +64.1, blind **Δ +73.8**. The blind agent
+   did better. The gate was detecting (2)'s slowdown, not learning.
+
+### What changed, and the reasoning
+
+| Change | Addresses | Reasoning |
+|---|---|---|
+| `inertia` 0.75 → **0.96** | (1) | Braking then costs ~7.5 cells against the 8-ray horizon, so the margin nearly vanishes and velocity becomes load-bearing. Chosen over shrinking `NUM_RAYS` because a 2-element observation would leave frame stacking almost nothing to stack, weakening precisely the T2/T3 arms the study needs. |
+| Add **`max_episode_steps`** and truncate there | (2) | DeepRacer caps episodes; the testbed did not, and that absence — not the reward functions — created the dawdling optimum. At `length=300, cap=350` a crawler truncates at 58% progress (cumulative return ≈ 102) while a fast-safe policy finishes in ~270 steps (≈ 134). **Both reward forms are left verbatim**, so T1's contrast survives. |
+| **Instrument-validity gate** (§5.0) | (3) | The absence of any check that the testbed manufactures its pathology is what let Revision 1 reach completion. Making it a gate converts a design intention into a checked invariant. |
+| T5 reworked as a margin dose-response | (1) | The predictor is not inertia but the *margin*: the effect should exist only where `braking_distance > NUM_RAYS`. See §5.1. |
+
+### What did not change
+
+The reward functions, the speed tiers, the corner geometry, `NUM_RAYS`, the primary endpoint,
+the DeepRacer confirmation cells of §5.2, and every pre-declared criterion in §6. The
+hypotheses of §3 are untouched. This revision changes the instrument's sensitivity, not what
+is being asked of it.
 
 ---
 
@@ -61,16 +109,24 @@ A minimal racing MDP that manufactures the pathology on purpose at ~10^4 steps/s
 
 **Design requirements, each load-bearing:**
 
-- **Speed carries inertia.** `v[t+1] = clip(v[t] + a(action))`. If the commanded tier were
-  the speed, velocity would be fully determined by the last action and there would be no
-  hidden state. Inertia is what makes velocity genuinely unobservable.
+- **Speed carries inertia, `inertia = 0.96`.** `v[t+1] = clip(v[t] + a(action))`. If the
+  commanded tier were the speed, velocity would be fully determined by the last action and
+  there would be no hidden state. Inertia is what makes velocity genuinely unobservable —
+  but only if it is large enough that stopping in time needs more distance than the sensors
+  can see. **The binding invariant is `braking_distance(inertia, tiers) > NUM_RAYS`**
+  (Revision 2; at 0.96 braking costs ~7.5 cells against an 8-cell horizon). A value that
+  violates it produces an environment where velocity is hidden and irrelevant.
 - **Observation is geometry only** — rays to the track boundary ahead, a function of
   position. This mirrors DeepRacer, where cameras and LIDAR report where the car is and
   never how fast it is going.
 - **Termination is velocity-dependent** — exceeding a curvature-derived speed limit ends
   the episode, so a corner is survivable only if deceleration began earlier.
 - **Actions are discrete speed tiers x steering**, mirroring the 15-action space.
-- **Observability, frame depth, and inertia are configuration, not code paths.**
+- **Episodes are capped at `max_episode_steps` and truncate there.** DeepRacer caps episodes;
+  without a cap, a reward paid per step makes crawling optimal and the primary endpoint is
+  maximised by a constant, observation-free policy (Revision 2). The cap restores the
+  trade-off — finishing must beat dawdling — without editing either reward form.
+- **Observability, frame depth, inertia and the step cap are configuration, not code paths.**
 
 **One trainer for both environments.** The testbed uses the same PPO implementation as
 DeepRacer (`src/run.py` core, extracted for shared import). A different algorithm in the
@@ -82,6 +138,20 @@ may not select which confirmations are attempted.
 
 ## 5. Experiments
 
+### 5.0 Instrument-validity gate (Revision 2)
+
+**No testbed cell runs until this passes**, and it is re-checked whenever any environment
+parameter changes.
+
+A **blind reference policy** — velocity excluded from the observation, single frame, no
+memory, acting only on the current rays ("brake if any ray shows the corner, else full
+speed") — **must fail** in the configured environment: it must crash on a majority of
+episodes across 20 seeds. Its survival is what made Revision 1's instrument inert, and no
+result from an environment it can beat carries information about H_obs.
+
+This is a gate, not a result. It says the instrument can register the effect; it says nothing
+about whether the effect is there.
+
 ### 5.1 Testbed grid
 
 | # | Design | Seeds | Runs | What it decides |
@@ -90,7 +160,7 @@ may not select which confirmations are attempted.
 | T2 | k in {1,2,3,4}, v1 reward held | 10 | 40 | **Step vs. smooth.** A step at k=1→2 indicates information (one finite difference = velocity). A smooth curve in k indicates capacity, and refutes H_obs as stated. |
 | T3 | k=1 + explicit velocity · k=4 shuffled · GRU at k=1 | 10 | 30 | **Mechanism vs. capacity.** Three routes to recovering velocity should all escape; shuffled stacking — identical input dimension and parameter count, temporal order destroyed — should not. Excludes H_capacity. |
 | T4 | distance to first hard corner in {short, med, long}, k=1 | 10 | 30 | **The quantitative prediction.** Plateau length should equal steps-to-first-corner and track it as the corner moves. |
-| T5 | inertia in {0, low, high} x k in {1,4} | 5 | 30 | **Falsification.** At inertia = 0 velocity ceases to be hidden state and the observability effect **must vanish**. Persistence of the k=1 deficit at inertia = 0 means the environment is rigged or the effect is an artifact. |
+| T5 | inertia in {0, 0.75, 0.96} x k in {1,4} | 5 | 30 | **Falsification, as a margin dose-response** (revised). The predictor is not inertia but the braking-to-horizon margin. At inertia 0 velocity is not hidden at all, and at 0.75 braking costs 1.92 cells against an 8-cell horizon so it is hidden but irrelevant `[observed]` — the effect **must be absent at both**, and present only at 0.96 where braking (~7.5 cells) approaches the horizon. An effect at 0 or 0.75 means the environment is rigged or the effect is an artifact. Strictly stronger than Revision 1's single-point condition. |
 
 T5 exists because the standing objection to a purpose-built environment is that it was
 designed to produce its own answer. The reply must be a pre-declared condition under which
@@ -228,6 +298,8 @@ of §6, and the infrastructure of §7.
 ## 12. Definition of done
 
 - [ ] Zero-compute geometry check run and reported, whichever way it comes out
+- [ ] **Instrument-validity gate (§5.0) passes** — the blind reference policy fails in the
+      configured environment. No testbed cell runs before this.
 - [ ] Testbed built, and T1-T5 executed at declared seed counts
 - [ ] ICE throughput measured; port and array infrastructure working
 - [ ] Cell C run; plateau reproduced, or the confirmation stage abandoned at the gate
