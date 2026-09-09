@@ -31,7 +31,28 @@ class TrainResult:
     # can mean "survived longer before crashing" (partial) or "never
     # finished, idled to the cap" (gave up).
     episode_terminated: list[bool] = field(default_factory=list)
+    # Revision 3 (spec §0): whether each episode ended by reaching the end
+    # of the track (a finish) as opposed to crashing or idling out the step
+    # cap. This is what `finish_rate` below is computed from, and it is the
+    # testbed tier's pre-registered primary endpoint -- episode length is
+    # reported only descriptively now, since the step cap made "longer"
+    # ambiguous between "survived further" and "gave up before finishing".
+    episode_finished: list[bool] = field(default_factory=list)
     global_steps: int = 0
+
+
+def finish_rate(finished: list[bool]) -> float:
+    """
+    Fraction of episodes in `finished` that reached the end of the track
+    (Revision 3 primary endpoint for the testbed tier, spec §0). Takes a
+    plain list rather than a TrainResult so callers can pass any window --
+    e.g. `finish_rate(result.episode_finished[:20])` for a first-N window,
+    matching how the length-based first-20/last-20 comparison is written
+    elsewhere in this module's tests.
+    """
+    if not finished:
+        return 0.0
+    return float(np.mean(finished))
 
 
 def final_window_mean_length(
@@ -155,6 +176,7 @@ def train(
                     result.episode_returns.append(float(episode['r']))
                     result.episode_end_steps.append(result.global_steps)
                     result.episode_terminated.append(bool(terminated))
+                    result.episode_finished.append(bool(episode.get('finished', False)))
                     if writer:
                         writer.add_scalar(
                             'charts/episodic_length', episode['l'],

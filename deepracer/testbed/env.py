@@ -23,8 +23,15 @@ from testbed.track import make_track
 
 @dataclass
 class TestbedConfig:
-    length: int = 200
-    first_corner_at: int = 40
+    # Revision 3 (spec §0, §4): first_corner_at must be far enough out that
+    # the car has actually reached cruising speed by the time it arrives --
+    # ~60 cells at inertia=0.96 -- or braking is easy regardless of whether
+    # velocity is observable (Revision 2's defect). 100 clears that with
+    # margin; length and max_episode_steps scale with it so a crawler still
+    # truncates unfinished (~824 steps needed) while a fast-safe policy still
+    # finishes (~358 steps) inside the cap.
+    length: int = 400
+    first_corner_at: int = 100
     corner_radius: float = 0.1
     inertia: float = 0.96
     include_velocity: bool = False
@@ -33,7 +40,7 @@ class TestbedConfig:
     mu: float = 1.0
     reward: str = 'absolute'     # 'absolute' (v2 form) or 'ratio' (v1 form)
     seed: int = 0
-    max_episode_steps: int = 400
+    max_episode_steps: int = 500
 
     # Not a pytest test class — it just happens to start with "Test". Silences
     # PytestCollectionWarning without renaming the (already widely-used) class.
@@ -126,10 +133,18 @@ class RacingTestbedEnv(gym.Env):
         # paid per step makes crawling optimal (finding C2) -- the cap
         # restores "finishing beats dawdling" without touching either reward
         # function.
-        truncated = (not terminated) and (
-            self._position >= self.cfg.length - 1
-            or self._steps >= self.cfg.max_episode_steps
-        )
+        reached_end = self._position >= self.cfg.length - 1
+        hit_cap = self._steps >= self.cfg.max_episode_steps
+        truncated = (not terminated) and (reached_end or hit_cap)
+        # Revision 3 (spec §0): the two truncation causes now mean opposite
+        # things for the testbed tier's primary endpoint (finish rate).
+        # Reaching the end of the track is a finish, full stop -- if a
+        # finish and the cap land on the same step, it is still a finish,
+        # since the track was in fact completed. Hitting the cap without
+        # reaching the end means the episode ran out the clock without
+        # progressing that last stretch, which is not a finish even though
+        # it is also a `truncated` (not `terminated`) exit.
+        finished = truncated and reached_end
 
         reward = 0.0 if terminated else self._reward()
         self._return += reward
@@ -137,5 +152,5 @@ class RacingTestbedEnv(gym.Env):
         obs = self._stack.step(self._frame())
         info: dict = {'progress_pct': self._progress_pct()}
         if terminated or truncated:
-            info['episode'] = {'l': self._steps, 'r': self._return}
+            info['episode'] = {'l': self._steps, 'r': self._return, 'finished': finished}
         return obs, reward, terminated, truncated, info

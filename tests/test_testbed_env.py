@@ -70,6 +70,7 @@ def test_slow_agent_survives_the_corner():
     assert truncated and not terminated   # finished the track, did not crash
     assert 'episode' in info
     assert info['episode']['l'] == env._steps
+    assert info['episode']['finished'] is True
 
 
 def test_slowest_tier_truncates_at_the_step_cap_without_finishing():
@@ -90,6 +91,30 @@ def test_slowest_tier_truncates_at_the_step_cap_without_finishing():
     assert 'episode' in info
     assert info['episode']['l'] == cfg.max_episode_steps
     assert env._position < cfg.length - 1   # capped, not finished
+    assert info['episode']['finished'] is False
+
+
+def test_finished_distinguishes_end_of_track_from_cap_truncation():
+    # Revision 3 (spec §0): the testbed tier's primary endpoint is finish
+    # rate, and the two truncation causes now mean opposite things -- a
+    # crawler that idles to the cap must NOT be counted as a finish, and a
+    # policy that genuinely completes the track must be, even though both
+    # exits are `truncated` (not `terminated`). This test drives the same
+    # slowest-tier policy against a track short enough to finish and one
+    # long enough to hit the cap first, and checks `finished` disagrees
+    # between them even though both produce `truncated and not terminated`.
+    finishing_cfg = TestbedConfig(length=60, first_corner_at=40, max_episode_steps=400)
+    stalling_cfg = TestbedConfig(length=1000, first_corner_at=40, max_episode_steps=400)
+
+    for cfg, expected_finished in ((finishing_cfg, True), (stalling_cfg, False)):
+        env = RacingTestbedEnv(cfg)
+        env.reset(seed=0)
+        terminated = truncated = False
+        info = {}
+        while not (terminated or truncated):
+            _, _, terminated, truncated, info = env.step(0)   # slowest tier
+        assert truncated and not terminated
+        assert info['episode']['finished'] is expected_finished
 
 
 def test_terminated_and_truncated_are_mutually_exclusive_at_the_cap():
@@ -105,6 +130,7 @@ def test_terminated_and_truncated_are_mutually_exclusive_at_the_cap():
         _, _, terminated, truncated, info = env.step(len(SPEED_TIERS) - 1)
     assert terminated and not truncated
     assert info['episode']['l'] < cfg.max_episode_steps
+    assert info['episode']['finished'] is False   # a crash is never a finish
 
 
 def test_seeding_is_reproducible():
