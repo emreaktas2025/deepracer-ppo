@@ -1,6 +1,6 @@
 # Testbed validity — findings that block the T1–T5 sweep
 
-**Date:** 2026-09-08 · **Status:** open, decision required before any study cell runs
+**Date:** 2026-09-08, updated 2026-09-09 · **Status:** C1-C3 resolved (spec Revisions 2-3); a third failure of the same family found after the grid ran (F4, below)
 **Branch:** `testbed-foundations` · **Plan:** `docs/plans/2026-09-08-testbed-foundations.md`
 **Spec:** `docs/specs/2026-09-08-observability-plateau-study-design.md`
 
@@ -160,3 +160,61 @@ and on I3 (whether to fix the DeepRacer `dones` bug and what that does to the ar
 calibration). Running the sweep on the instrument as configured would produce a null result
 that means nothing — and reporting it as evidence about H_obs would be precisely the error this
 project exists to name.
+
+
+---
+
+# F4 — The grid ran, and nothing crashed (2026-09-09)
+
+Revisions 2-5 fixed C1-C3, both instrument gates passed, and the 170-run grid completed at
+2,000,000 steps per run. **`crash_rate` was 0.00-0.01 in every cell of every experiment**
+`[observed]` (`deepracer/sweeps/verdict.txt`). The pathology never occurred.
+
+`mean_len` sat at 483-499 against a 500-step cap in every arm, so each cell was decided by
+whether the agent beat the clock, not by whether it could anticipate a corner.
+
+## Why the gates passed anyway
+
+§5.0's validity gate runs a **hand-written** reference policy that drives flat out; it crashes
+20/20, as designed. Learned policies found an option the gate cannot express: **dawdle just below
+the corner's limit speed**. They never crash and mostly run out of clock. The cap of 500 against a
+358-step fastest traverse left 40% slack — enough for a middling constant speed to nearly finish
+while never being fast enough to be at risk.
+
+## What this voids
+
+- **T1's null, T2's flat curve in `k`, T5's absent effect: void as evidence about H_obs.** They
+  say that in a task where nobody crashes, frame depth does not matter.
+- **T3's effects are real but off-target.** Explicit velocity 0.857 versus a 0.288 blind baseline
+  is a large, genuine effect — on *finishing in time*, not on shedding speed for a corner. It also
+  explains why the shuffled capacity control fired at 0.672: extra input width helps a
+  speed-regulation race regardless of temporal ordering.
+- **T4 was structurally untestable.** Its prediction is about *where* a blind agent crashes; with
+  no crashes there are no positions to regress.
+
+## The pattern — the finding that matters most
+
+| revision | the instrument's flaw | what the check tested | what a trained agent did |
+|---|---|---|---|
+| 1 | velocity hidden but irrelevant (braking 1.92 cells vs 8-cell horizon) | my arithmetic about braking distance | a memoryless policy survived everything |
+| 3 | corner too close to reach speed (40 cells vs ~60 needed) | braking distance at *top* speed | arrived at 1.07 m/s, braked easily |
+| 6 | crashes avoidable by dawdling | a hand-written flat-out policy | learned to idle below the limit |
+
+Each time the validity check tested **a property the designer reasoned about** rather than **what
+a trained agent actually does**, and each time the gap was found only by measurement. Three
+independent instances, each caught by a different check, none caught by reasoning.
+
+This is the same class of error as the paper's central claim — a confident, plausible causal
+story that survives scrutiny until something measures it — committed by the author of that claim,
+inside the instrument built to demonstrate it. It belongs in the write-up as a finding, not as an
+embarrassment to be smoothed over.
+
+## Fix (spec Revision 6)
+
+1. `max_episode_steps` 500 → **400** — 12% slack over the fastest traverse, so the agent must
+   average ~1.0 cells/step against a 1.2 top tier, arrive at the corner fast, and brake.
+2. **The validity gate must run a trained agent.** A blind policy trained to convergence must
+   still crash at a materially non-zero rate. The reference-policy check stays as a necessary but
+   insufficient precondition.
+3. **Crash rate becomes an interpretation precondition** — a non-zero blind-arm crash rate is
+   required before any arm's verdict may be read as evidence about H_obs.
