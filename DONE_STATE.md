@@ -426,6 +426,24 @@ cell `[observed]` — `deepracer/runs/` contains only Part I/II run dirs, and `e
 only their outputs. The runner, resume path, frame-count plumbing and verdict script for the
 original C/A/B design exist and are smoke-tested.
 
+**Zero-compute geometry check weakens H_obs's quantitative prediction** `[observed]`
+(`analysis/phase2a_geometry_check.py`, output archived at
+`docs/geometry_check_result.txt`). Swept over the full cross product of the three v1 speed
+tiers (0.5, 0.8, 1.2 m/s) and four friction coefficients (mu = 0.6, 0.8, 1.0, 1.2),
+**no combination finds a limiting corner anywhere on `reInvent2019_wide` at all** — the
+script prints `none` for all twelve cells, so no predicted-steps figure exists to compare
+against the observed 34. The tightest curvature on the track (waypoint 102, near the final
+hairpin) has a curvature-limited speed of 1.89 m/s at the loosest friction swept (mu = 0.6)
+and 2.68 m/s at the tightest (mu = 1.2); even the fastest v1 speed tier (1.2 m/s) never
+exceeds any corner's limit speed anywhere in the swept mu range. Under this friction/geometry
+model, the agent's available speeds are conservative enough that no corner on the track ever
+physically requires deceleration — so the plateau's *value* cannot be explained by "first
+corner whose curvature-limited speed falls below cruise speed" for any plausible (cruise, mu)
+pair. This does not by itself rule out partial observability as a cause of the plateau, but it
+does rule out the specific quantitative mechanism this check tests: the ~34-step ceiling is
+not the geometric consequence of a curvature-forced slowdown under any swept assumption.
+`MU_RANGE` and `SPEED_TIERS` were not widened to search for agreement.
+
 ### Superseded
 
 **Superseded (2026-09-08):** the 2026-08-29 design ran three cells (C/A/B) at a single seed
@@ -444,7 +462,11 @@ pre-declared criteria survive verbatim.
 - **At inertia = 0 the observability effect vanishes** `[expected]` — the falsification
   condition.
 - The plateau's *value* tracks the distance to the first deceleration-requiring corner
-  `[expected]`.
+  `[expected]` — live for the testbed tier, where the crash model is defined by construction.
+  Its DeepRacer-geometry operationalization has already been tested and did not hold: the
+  friction/curvature sweep on `reInvent2019_wide` (see "Observed — the investigation" above)
+  found no limiting corner at all for any swept (cruise, mu), so that specific operationalization
+  found no value to compare against the observed 34 steps.
 
 ## 13. Failure modes and limitations
 

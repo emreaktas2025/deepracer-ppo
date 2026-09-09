@@ -18,3 +18,4 @@ enlighten==1.14.1
 scikit-image==0.25.2
 jupyter==1.1.1
 jupyterlab==4.3.6
+pytest>=7.4

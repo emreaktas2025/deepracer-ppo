@@ -14,7 +14,6 @@ import time
 import yaml
 import signal
 import torch
-import torch.nn as nn
 import datetime
 import argparse
 import subprocess
@@ -25,6 +24,7 @@ from munch import munchify
 from torch.utils.tensorboard import SummaryWriter
 
 from src.agents import PPOAgent
+from src.ppo_core import PPOConfig, compute_gae, ppo_update
 from src.transforms import FrameStack
 from src.utils import device, set_seed, make_environment, lap_time
 
@@ -305,83 +305,26 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
                 next_done = tensor(0.0)
 
         with torch.no_grad():
-            next_value = agent.get_value(next_obs.unsqueeze(0)).squeeze()
-            advantages = torch.zeros_like(rew_buf)
-            last_gae   = 0.0
-            for t in reversed(range(num_steps)):
-                if t == num_steps - 1:
-                    next_non_terminal = 1.0 - next_done
-                    next_val = next_value
-                else:
-                    next_non_terminal = 1.0 - done_buf[t + 1]
-                    next_val = val_buf[t + 1]
-                delta      = (
-                    rew_buf[t]
-                    + gamma * next_val * next_non_terminal
-                    - val_buf[t]
-                )
-                last_gae   = delta + gamma * gae_lambda * next_non_terminal * last_gae
-                advantages[t] = last_gae
-            returns = advantages + val_buf
-
-        b_obs        = obs_buf.reshape(-1, obs_dim)
-        b_actions    = act_buf.reshape(-1)
-        b_logprobs   = logp_buf.reshape(-1)
-        b_advantages = advantages.reshape(-1)
-        b_returns    = returns.reshape(-1)
-        b_values     = val_buf.reshape(-1)
-
-        b_advantages = (
-            (b_advantages - b_advantages.mean())
-            / (b_advantages.std() + 1e-8)
+            last_value = agent.get_value(next_obs.unsqueeze(0)).squeeze()
+        advantages, returns = compute_gae(
+            rewards=rew_buf, values=val_buf, dones=done_buf,
+            last_value=last_value, last_done=next_done,
+            gamma=gamma, gae_lambda=gae_lambda,
         )
-
-        clip_fracs = []
-        for epoch in range(num_epochs):
-            indices = torch.randperm(num_steps, device=DEVICE)
-            for start in range(0, num_steps, minibatch_size):
-                mb_idx = indices[start: start + minibatch_size]
-
-                _, new_logp, entropy, new_value = agent.get_action_and_value(
-                    b_obs[mb_idx], b_actions[mb_idx]
-                )
-                log_ratio  = new_logp - b_logprobs[mb_idx]
-                ratio      = log_ratio.exp()
-
-                with torch.no_grad():
-                    approx_kl = ((ratio - 1) - log_ratio).mean()
-                    clip_fracs.append(
-                        ((ratio - 1.0).abs() > clip_coef).float().mean().item()
-                    )
-
-                mb_adv = b_advantages[mb_idx]
-
-                pg_loss1 = -mb_adv * ratio
-                pg_loss2 = -mb_adv * torch.clamp(ratio, 1 - clip_coef, 1 + clip_coef)
-                pg_loss  = torch.max(pg_loss1, pg_loss2).mean()
-
-                new_value = new_value.squeeze()
-                v_loss_unclipped = (new_value - b_returns[mb_idx]) ** 2
-                v_clipped = b_values[mb_idx] + torch.clamp(
-                    new_value - b_values[mb_idx], -clip_coef, clip_coef
-                )
-                v_loss_clipped = (v_clipped - b_returns[mb_idx]) ** 2
-                v_loss = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped).mean()
-
-                entropy_loss = entropy.mean()
-                loss = pg_loss - ent_coef * entropy_loss + vf_coef * v_loss
-
-                optimizer.zero_grad()
-                loss.backward()
-                nn.utils.clip_grad_norm_(agent.parameters(), max_grad_norm)
-                optimizer.step()
-
-        writer.add_scalar('losses/policy_loss',   pg_loss.item(),      global_step)
-        writer.add_scalar('losses/value_loss',    v_loss.item(),       global_step)
-        writer.add_scalar('losses/entropy',       entropy_loss.item(), global_step)
-        writer.add_scalar('losses/total_loss',    loss.item(),         global_step)
-        writer.add_scalar('losses/approx_kl',     approx_kl.item(),    global_step)
-        writer.add_scalar('losses/clip_frac',     np.mean(clip_fracs), global_step)
+        stats = ppo_update(
+            agent, optimizer,
+            batch={
+                'obs': obs_buf, 'actions': act_buf, 'logprobs': logp_buf,
+                'advantages': advantages, 'returns': returns, 'values': val_buf,
+            },
+            cfg=PPOConfig(
+                clip_coef=clip_coef, ent_coef=ent_coef, vf_coef=vf_coef,
+                max_grad_norm=max_grad_norm, num_epochs=num_epochs,
+                minibatch_size=minibatch_size,
+            ),
+        )
+        for key, value in stats.items():
+            writer.add_scalar(f'losses/{key}', value, global_step)
         writer.add_scalar('charts/learning_rate',
                           optimizer.param_groups[0]['lr'],             global_step)
 
