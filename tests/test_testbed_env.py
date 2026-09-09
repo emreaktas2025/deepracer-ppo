@@ -68,6 +68,43 @@ def test_slow_agent_survives_the_corner():
     while not (terminated or truncated):
         _, _, terminated, truncated, info = env.step(0)   # slowest tier
     assert truncated and not terminated   # finished the track, did not crash
+    assert 'episode' in info
+    assert info['episode']['l'] == env._steps
+
+
+def test_slowest_tier_truncates_at_the_step_cap_without_finishing():
+    # R2: a track long enough that the slowest tier cannot reach the end
+    # within max_episode_steps must truncate at the cap, not run forever and
+    # not be reported as a finish. With inertia=0.96 (default) and target
+    # speed 0.5, v_t = 0.5*(1 - 0.96**t); summed over 400 steps that is
+    # ~188 cells of travel -- far short of a length=1000 track, so the cap
+    # (not the track end) must be what stops the episode.
+    cfg = TestbedConfig(length=1000, first_corner_at=40, max_episode_steps=400)
+    env = RacingTestbedEnv(cfg)
+    env.reset(seed=0)
+    terminated = truncated = False
+    info = {}
+    while not (terminated or truncated):
+        _, _, terminated, truncated, info = env.step(0)   # slowest tier
+    assert truncated and not terminated
+    assert 'episode' in info
+    assert info['episode']['l'] == cfg.max_episode_steps
+    assert env._position < cfg.length - 1   # capped, not finished
+
+
+def test_terminated_and_truncated_are_mutually_exclusive_at_the_cap():
+    # A crash must never be reported as a cap-truncated finish: driving the
+    # top tier into the default corner should terminate well before
+    # max_episode_steps is reached, and the two flags must never both be set.
+    cfg = TestbedConfig(length=200, first_corner_at=40, max_episode_steps=400)
+    env = RacingTestbedEnv(cfg)
+    env.reset(seed=0)
+    terminated = truncated = False
+    info = {}
+    while not (terminated or truncated):
+        _, _, terminated, truncated, info = env.step(len(SPEED_TIERS) - 1)
+    assert terminated and not truncated
+    assert info['episode']['l'] < cfg.max_episode_steps
 
 
 def test_seeding_is_reproducible():

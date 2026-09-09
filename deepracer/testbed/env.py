@@ -3,8 +3,9 @@ The controlled testbed: a minimal racing MDP that manufactures the DeepRacer
 pathology on purpose (study design §4).
 
 Every study switch — velocity observability, frame depth, shuffling, inertia,
-corner distance, reward form — is configuration on TestbedConfig, never a code
-path, so a cell is a config and nothing else varies between cells.
+corner distance, reward form, the episode step cap — is configuration on
+TestbedConfig, never a code path, so a cell is a config and nothing else
+varies between cells.
 """
 from __future__ import annotations
 
@@ -25,13 +26,14 @@ class TestbedConfig:
     length: int = 200
     first_corner_at: int = 40
     corner_radius: float = 0.1
-    inertia: float = 0.75
+    inertia: float = 0.96
     include_velocity: bool = False
     num_frames: int = 1
     shuffle_frames: bool = False
     mu: float = 1.0
     reward: str = 'absolute'     # 'absolute' (v2 form) or 'ratio' (v1 form)
     seed: int = 0
+    max_episode_steps: int = 400
 
     # Not a pytest test class — it just happens to start with "Test". Silences
     # PytestCollectionWarning without renaming the (already widely-used) class.
@@ -117,7 +119,17 @@ class RacingTestbedEnv(gym.Env):
 
         curvature = float(self._track[self._position])
         terminated = is_crash(self._speed, curvature, mu=self.cfg.mu)
-        truncated = (not terminated) and self._position >= self.cfg.length - 1
+        # The step cap (R2) truncates alongside the pre-existing end-of-track
+        # truncation, on the same branch, so terminated/truncated stay
+        # mutually exclusive: a crash always takes the `terminated` branch
+        # regardless of how many steps have elapsed. Without a cap, a reward
+        # paid per step makes crawling optimal (finding C2) -- the cap
+        # restores "finishing beats dawdling" without touching either reward
+        # function.
+        truncated = (not terminated) and (
+            self._position >= self.cfg.length - 1
+            or self._steps >= self.cfg.max_episode_steps
+        )
 
         reward = 0.0 if terminated else self._reward()
         self._return += reward
