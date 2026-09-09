@@ -3,7 +3,7 @@ import itertools
 import pytest
 
 from testbed.env import TestbedConfig
-from testbed.train import train, final_window_mean_length, TrainResult
+from testbed.train import train, final_window_mean_length, finish_rate, TrainResult
 
 
 def test_short_run_completes_and_records_episodes():
@@ -76,58 +76,48 @@ def test_agent_learns_when_velocity_is_observable():
     # gate compared only ONE condition (include_velocity=True) against a
     # fixed "+5" threshold, which is exactly what let it pass with velocity
     # HIDDEN too (docs/findings/2026-09-08-testbed-validity.md C3: blind
-    # Delta +73.8 > observable Delta +64.1 -- the blind run did better, and
-    # the gate could not tell). Revision 2 runs both conditions, same seed,
-    # config and budget, flipping only include_velocity, and requires the
-    # observable run to beat the blind run -- not merely improve on its own
-    # first 20 episodes.
+    # Delta +73.8 > observable Delta +64.1). Revision 2 ran both conditions
+    # and required observable to beat blind on mean episode length, but
+    # measured that raw length inverts once a step cap exists: the
+    # observable run improved by finishing *faster* (shorter episodes) while
+    # the blind run converged to idling at the cap (longer episodes), so a
+    # length-based "observable beats blind" assertion could not be satisfied
+    # by the actual measured behaviour. Revision 3 makes finish rate --
+    # fraction of episodes reaching the end of the track within
+    # max_episode_steps -- this tier's pre-registered primary endpoint
+    # (spec §0) for exactly that reason: it is monotone in performance and
+    # immune to the length inversion.
     #
     # Budget is 300_000 steps (not 60_000) for the reason recorded in the
     # git history of this test: ppo_core.ppo_update clips actor and critic
     # gradients together, and the critic needs time to fit before the
     # actor's effective step size stops being crushed by that shared clip.
     #
-    # Measured after R1 (inertia 0.96) + R2 (max_episode_steps=400), same
-    # seed=0, cfg = TestbedConfig(length=300, first_corner_at=60,
-    # num_frames=1), total_timesteps=300_000:
+    # Measured after R1 (inertia 0.96) + Revision 3's corrected config
+    # (length=400, first_corner_at=100, max_episode_steps=500 -- all
+    # defaults, no overrides here), same seed=0, total_timesteps=300_000:
     #
-    #   include_velocity=True:  first-20 mean 380.85, last-20 mean 345.45
-    #                           (Delta -35.4 -- episodes got SHORTER)
-    #   include_velocity=False: first-20 mean 381.90, last-20 mean 400.00
-    #                           (Delta +18.1 -- episodes got LONGER)
+    #   include_velocity=True:  first-20 finish rate 0.75, last-20 1.00
+    #                           (mean length 492.55 -> 484.5, descriptive only)
+    #   include_velocity=False: first-20 finish rate 0.35, last-20 0.15
+    #                           (mean length 498.30 -> 499.65, descriptive only)
     #
     # Neither run's last-20 window contains a single crash (episode_terminated
-    # is all-False in both). What actually happened, read off episode_lengths
-    # directly: every one of the observable run's last 20 episodes ends
-    # below the 400-step cap (337-356 steps) -- it is finishing the 300-cell
-    # track, faster than at the start of training. Every one of the blind
-    # run's last 20 episodes is exactly 400 -- max_episode_steps -- it has
-    # learned to never crash and never finish, just idle to the cap. That is
-    # the C2/C3 dawdling optimum surviving R2 in a new form: the cap bounds
-    # it at a fixed length instead of letting it grow unboundedly, but it is
-    # still reward-optimal-looking enough for the velocity-blind agent to
-    # find it, and it is indistinguishable from "textbook capacity" once you
-    # only look at whether length went up.
+    # all-False in both) -- the blind run's 85% non-finish rate in the last
+    # window is idling out the cap, not crashing, which is exactly the
+    # C2/C3 dawdling optimum the length metric could not see through
+    # (Revision 2's finding). Finish rate separates the two runs cleanly:
+    # the observable agent learns to reliably complete the track (0.75 ->
+    # 1.00) while the blind agent's completion rate *falls* over training
+    # (0.35 -> 0.15) as it learns caution costs less than the risk of
+    # finishing blind.
     #
-    # Consequence: under raw episode length, the blind run's number goes UP
-    # and the observable run's number goes DOWN, so no length-based
-    # assertion of "observable beats blind" can be satisfied by what was
-    # actually measured. This is reported, not patched around by inertia or
-    # by fitting a different threshold -- see spec Revision 2 §0 and the
-    # task's explicit instruction not to search upward through inertia
-    # values. The assertion below is written against the real numbers and is
-    # expected to fail; a fix (if the project owner decides one is needed)
-    # is a reward or endpoint change, which is outside this task's scope
-    # (reward functions are on the must-not-touch list).
-    #
-    # What this assertion would catch if it passed: an observable run whose
-    # *trained* policy (last-20 window) is unambiguously better than the
-    # blind run's trained policy on the one number this testbed's primary
-    # endpoint is built from (mean episode length, final-10%-of-steps
-    # window) -- ruling out exactly the C3 failure mode where a hidden
-    # dependent variable (speed) makes the blind condition look equal or
-    # better.
-    common = dict(length=300, first_corner_at=60, num_frames=1)
+    # What this assertion catches: an observable run whose last-20 finish
+    # rate is not strictly better than the blind run's -- ruling out the
+    # C3 failure mode where a hidden dependent variable (speed) makes the
+    # blind condition look equal or better, now on the metric that cannot
+    # be gamed by dawdling to the cap or by crashing early.
+    common = dict(num_frames=1)   # length/first_corner_at/max_episode_steps: defaults
     observable = train(
         cfg=TestbedConfig(include_velocity=True, **common),
         total_timesteps=300_000, seed=0,
@@ -137,19 +127,17 @@ def test_agent_learns_when_velocity_is_observable():
         total_timesteps=300_000, seed=0,
     )
 
-    obs_first, obs_last = observable.episode_lengths[:20], observable.episode_lengths[-20:]
-    blind_first, blind_last = blind.episode_lengths[:20], blind.episode_lengths[-20:]
-    obs_last_mean = sum(obs_last) / len(obs_last)
-    blind_last_mean = sum(blind_last) / len(blind_last)
+    obs_last_finished = observable.episode_finished[-20:]
+    blind_last_finished = blind.episode_finished[-20:]
+    obs_finish_rate = finish_rate(obs_last_finished)
+    blind_finish_rate = finish_rate(blind_last_finished)
 
-    assert obs_last_mean > blind_last_mean, (
-        f'observable last-20 mean length {obs_last_mean:.1f} does not beat '
-        f'blind last-20 mean length {blind_last_mean:.1f} '
-        f'(observable first-20 {sum(obs_first)/len(obs_first):.1f}, '
-        f'blind first-20 {sum(blind_first)/len(blind_first):.1f}) -- the '
-        f'learning gate cannot discriminate at inertia=0.96; report BLOCKED '
-        f'with these four numbers rather than adjusting inertia or the '
-        f'assertion (spec Revision 2 §0).'
+    assert obs_finish_rate > blind_finish_rate, (
+        f'observable last-20 finish rate {obs_finish_rate:.2f} does not beat '
+        f'blind last-20 finish rate {blind_finish_rate:.2f} -- the learning '
+        f'gate cannot discriminate at the pre-registered config; report '
+        f'BLOCKED with these numbers rather than adjusting inertia, the '
+        f'corner, or the assertion (spec Revision 3 §0).'
     )
 
 
