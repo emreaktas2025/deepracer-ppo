@@ -1,0 +1,29 @@
+{
+  "experiment": "T4",
+  "sweep_dir": "T4",
+  "cell_id": "corner150",
+  "seed": 9,
+  "config": {
+    "length": 400,
+    "first_corner_at": 150,
+    "corner_radius": 0.1,
+    "inertia": 0.96,
+    "include_velocity": false,
+    "num_frames": 1,
+    "shuffle_frames": false,
+    "mu": 1.0,
+    "reward": "absolute",
+    "seed": 0,
+    "max_episode_steps": 500,
+    "policy": "mlp"
+  },
+  "budget": 2000000,
+  "window_fraction": 0.1,
+  "finish_rate": 0.045,
+  "mean_length_final_window": 499.8475,
+  "crash_rate_final_window": 0.0,
+  "mean_crash_position_final_window": null,
+  "total_episodes": 4021,
+  "global_steps": 1999872,
+  "wall_clock_seconds": 590.3190770149231
+}

@@ -1,0 +1,160 @@
+
+Phase 2 -- Testbed verdict (T1-T5), against the pre-declared criteria of
+`docs/specs/2026-09-08-observability-plateau-study-design.md` §5.1 and §6.
+
+Written after the grid (`deepracer/testbed/sweep.py`) but the statistics
+and the pre-declared predictions it checks against are fixed by the spec, not
+chosen after seeing results. No `rliable` dependency -- IQM, the stratified
+bootstrap, probability of improvement and the permutation test are all
+implemented directly below (they are short), per the task's own instruction.
+
+Primary endpoint (spec §0 Revision 4): finish rate over the final 10% of
+training steps. Mean episodic length and crash rate are reported alongside
+as descriptive statistics only, per Revision 3/4 -- they do not decide
+anything here.
+
+Run as: python analysis/phase2_testbed_results.py
+
+
+==============================================================================
+T1 BUDGET-ROBUSTNESS CHECK (spec §0 Revision 5): 2,000,000 vs. 500,000 steps
+==============================================================================
+
+==============================================================================
+T1 @ 2,000,000 steps (production) -- reward {ratio, absolute} x observability {k=1, k=4}
+Pre-declared prediction: large observability main effect, small reward
+main effect, no interaction.
+==============================================================================
+    ratio_k1                 n=10  IQM finish_rate=0.373 [0.168, 0.497]   mean_len= 498.1  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.50, 1:0.49, 2:0.39, 3:0.03, 4:0.69, 5:0.08, 6:0.41, 7:0.37, 8:0.00, 9:0.50
+    ratio_k4                 n=10  IQM finish_rate=0.290 [0.076, 0.537]   mean_len= 498.2  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.61, 1:0.67, 2:0.09, 3:0.20, 4:0.01, 5:0.63, 6:0.50, 7:0.30, 8:0.04, 9:0.01
+    absolute_k1              n=10  IQM finish_rate=0.288 [0.110, 0.507]   mean_len= 498.3  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.23, 1:0.63, 2:0.28, 3:0.53, 4:0.13, 5:0.01, 6:0.48, 7:0.07, 8:0.05, 9:0.66
+    absolute_k4              n=10  IQM finish_rate=0.266 [0.162, 0.413]   mean_len= 498.6  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.01, 1:0.24, 2:0.17, 3:0.47, 4:0.24, 5:0.22, 6:0.50, 7:0.11, 8:0.25, 9:0.65
+
+  Observability main effect (k4 - k1, pooled over reward): -0.064 [-0.253, +0.155]
+  Reward main effect (absolute - ratio, pooled over k):    -0.061 [-0.249, +0.155]
+  Interaction contrast: +0.021   permutation p = 0.8891 (20000 permutations)
+
+  VERDICT vs. pre-declared prediction:
+    observability main effect: not detected (CI includes 0)
+    reward main effect:        not detected (CI includes 0)
+    interaction:               absent (p >= 0.05)
+    -> PARTIAL match; see the effect sizes above rather than a single label.
+
+==============================================================================
+T1 @ 500,000 steps (robustness check) -- reward {ratio, absolute} x observability {k=1, k=4}
+Pre-declared prediction: large observability main effect, small reward
+main effect, no interaction.
+==============================================================================
+    ratio_k1                 n=10  IQM finish_rate=0.402 [0.097, 0.710]   mean_len= 497.1  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.05, 1:0.48, 2:0.00, 3:0.88, 4:0.49, 5:0.62, 6:0.01, 7:0.76, 8:0.01, 9:0.87
+    ratio_k4                 n=10  IQM finish_rate=0.380 [0.196, 0.572]   mean_len= 497.3  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.34, 1:0.35, 2:0.41, 3:0.00, 4:0.76, 5:0.83, 6:0.38, 7:0.35, 8:0.45, 9:0.00
+    absolute_k1              n=10  IQM finish_rate=0.220 [0.043, 0.408]   mean_len= 498.9  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.47, 1:0.01, 2:0.00, 3:0.00, 4:0.00, 5:0.33, 6:0.24, 7:0.31, 8:0.67, 9:0.42
+    absolute_k4              n=10  IQM finish_rate=0.109 [0.027, 0.340]   mean_len= 498.5  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.42, 1:0.00, 2:0.24, 3:0.02, 4:0.97, 5:0.12, 6:0.17, 7:0.02, 8:0.08, 9:0.00
+
+  Observability main effect (k4 - k1, pooled over reward): -0.035 [-0.293, +0.202]
+  Reward main effect (absolute - ratio, pooled over k):    -0.237 [-0.455, +0.005]
+  Interaction contrast: -0.011   permutation p = 0.9540 (20000 permutations)
+
+  VERDICT vs. pre-declared prediction:
+    observability main effect: not detected (CI includes 0)
+    reward main effect:        not detected (CI includes 0)
+    interaction:               absent (p >= 0.05)
+    -> PARTIAL match; see the effect sizes above rather than a single label.
+
+------------------------------------------------------------------------------
+  BUDGET-ROBUST: both budgets give the same verdict (PARTIAL).
+------------------------------------------------------------------------------
+
+==============================================================================
+T2 -- k in {1,2,3,4}, v1 (ratio) reward held
+Pre-declared prediction: a step at k=1->2 (information); a smooth curve
+in k would indicate capacity and refute H_obs as stated.
+==============================================================================
+    k1                       n=10  IQM finish_rate=0.373 [0.168, 0.497]   mean_len= 498.1  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.50, 1:0.49, 2:0.39, 3:0.03, 4:0.69, 5:0.08, 6:0.41, 7:0.37, 8:0.00, 9:0.50
+    k2                       n=10  IQM finish_rate=0.287 [0.102, 0.543]   mean_len= 497.5  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.01, 1:0.05, 2:0.35, 3:0.72, 4:0.40, 5:0.55, 6:0.28, 7:0.07, 8:0.08, 9:0.86
+    k3                       n=10  IQM finish_rate=0.351 [0.172, 0.503]   mean_len= 498.0  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.00, 1:0.33, 2:0.30, 3:0.43, 4:0.55, 5:0.03, 6:0.73, 7:0.55, 8:0.18, 9:0.31
+    k4                       n=10  IQM finish_rate=0.290 [0.076, 0.537]   mean_len= 498.2  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.61, 1:0.67, 2:0.09, 3:0.20, 4:0.01, 5:0.63, 6:0.50, 7:0.30, 8:0.04, 9:0.01
+
+  IQM diff k2-k1: -0.086 [-0.316, +0.242]
+  IQM diff k3-k2: +0.064 [-0.248, +0.305]
+  IQM diff k4-k3: -0.061 [-0.327, +0.247]
+
+  VERDICT:
+    -> Mixed pattern -- see the per-transition CIs above rather than a single label.
+
+==============================================================================
+T3 -- k=1+explicit velocity . k=4 shuffled . GRU at k=1
+Pre-declared prediction: explicit velocity and GRU escape; shuffled
+stacking (the capacity control) does not.
+==============================================================================
+    explicit_velocity_k1     n=10  IQM finish_rate=0.857 [0.628, 0.937]   mean_len= 483.5  crash_rate=0.01
+      per-seed finish_rate (seed:value): 0:0.80, 1:0.79, 2:0.82, 3:0.43, 4:0.85, 5:0.94, 6:0.99, 7:0.94, 8:0.24, 9:0.98
+    shuffled_k4              n=10  IQM finish_rate=0.672 [0.425, 0.857]   mean_len= 494.7  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.78, 1:0.85, 2:0.32, 3:0.89, 4:0.90, 5:0.64, 6:0.31, 7:0.56, 8:0.89, 9:0.24
+    gru_k1                   n=10  IQM finish_rate=0.627 [0.299, 0.928]   mean_len= 488.6  crash_rate=0.01
+      per-seed finish_rate (seed:value): 0:1.00, 1:0.30, 2:0.13, 3:0.14, 4:0.99, 5:0.29, 6:0.50, 7:0.75, 8:0.93, 9:0.99
+
+  Blind baseline (T1 absolute_k1, blind/k=1/MLP, same reward form): n=10, IQM finish_rate=0.288
+
+  VERDICT (escape = IQM diff CI excludes 0 and is positive vs. the baseline above):
+    explicit_velocity_k1     diff vs baseline = +0.569 [+0.262, +0.763]   P(arm > baseline)=0.91   -> ESCAPES
+    shuffled_k4              diff vs baseline = +0.384 [+0.054, +0.651]   P(arm > baseline)=0.84   -> ESCAPES
+    gru_k1                   diff vs baseline = +0.339 [-0.064, +0.698]   P(arm > baseline)=0.77   -> does not escape
+
+    -> CONTRADICTS the capacity-control prediction: shuffled stacking escapes too. H_capacity is NOT excluded by this arm. Report this plainly.
+
+==============================================================================
+T4 -- first_corner_at in {100, 150, 200}, k=1 (blind)
+Pre-declared prediction: mean crash position tracks first_corner_at, slope ~= 1.
+==============================================================================
+    corner100    first_corner_at=100  n=10 (9 with no crash in the final window)
+      IQM finish_rate=0.288 [0.110,0.507]   mean_crash_position per seed: ['102.0']
+    corner150    first_corner_at=150  n=10 (10 with no crash in the final window)
+      IQM finish_rate=0.111 [0.052,0.308]   mean_crash_position per seed: []
+    corner200    first_corner_at=200  n=10 (10 with no crash in the final window)
+      IQM finish_rate=0.209 [0.077,0.427]   mean_crash_position per seed: []
+
+  Not enough corners with any crash data to fit a regression (need at least 2 distinct first_corner_at values with >=1 crash).
+
+==============================================================================
+T5 -- inertia in {0, 0.75, 0.96} x k in {1,4} (margin dose-response)
+Pre-declared prediction: the observability effect (k4 - k1) must be absent
+at inertia 0 and 0.75, present only at 0.96.
+==============================================================================
+
+    inertia0.0_k1            n= 5  IQM finish_rate=0.643 [0.248, 0.909]   mean_len= 494.4  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.39, 1:0.86, 2:0.93, 3:0.18, 4:0.68
+    inertia0.0_k4            n= 5  IQM finish_rate=0.571 [0.224, 0.861]   mean_len= 492.5  crash_rate=0.01
+      per-seed finish_rate (seed:value): 0:0.15, 1:0.53, 2:0.82, 3:0.88, 4:0.36
+      observability effect (k4-k1) at inertia=0.0: -0.072 [-0.506, +0.388] -> absent
+
+    inertia0.75_k1           n= 5  IQM finish_rate=0.560 [0.213, 0.824]   mean_len= 495.6  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.43, 1:0.46, 2:0.10, 3:0.84, 4:0.78
+    inertia0.75_k4           n= 5  IQM finish_rate=0.667 [0.272, 0.974]   mean_len= 490.3  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.96, 1:0.33, 2:0.98, 3:0.16, 4:0.71
+      observability effect (k4-k1) at inertia=0.75: +0.107 [-0.383, +0.583] -> absent
+
+    inertia0.96_k1           n= 5  IQM finish_rate=0.349 [0.162, 0.600]   mean_len= 498.0  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.23, 1:0.63, 2:0.28, 3:0.53, 4:0.13
+    inertia0.96_k4           n= 5  IQM finish_rate=0.218 [0.062, 0.392]   mean_len= 499.0  crash_rate=0.00
+      per-seed finish_rate (seed:value): 0:0.01, 1:0.24, 2:0.17, 3:0.47, 4:0.24
+      observability effect (k4-k1) at inertia=0.96: -0.131 [-0.401, +0.121] -> absent
+
+  VERDICT:
+    -> No effect anywhere, including inertia 0.96 -- H_obs is not supported by this arm.
+
+==============================================================================
+End of verdict. Every aggregate above is printed with its per-seed values; 
+raw records are under deepracer/sweeps/<experiment>/*.json.
+==============================================================================

@@ -1,0 +1,29 @@
+{
+  "experiment": "T3",
+  "sweep_dir": "T3",
+  "cell_id": "explicit_velocity_k1",
+  "seed": 5,
+  "config": {
+    "length": 400,
+    "first_corner_at": 100,
+    "corner_radius": 0.1,
+    "inertia": 0.96,
+    "include_velocity": true,
+    "num_frames": 1,
+    "shuffle_frames": false,
+    "mu": 1.0,
+    "reward": "absolute",
+    "seed": 0,
+    "max_episode_steps": 500,
+    "policy": "mlp"
+  },
+  "budget": 2000000,
+  "window_fraction": 0.1,
+  "finish_rate": 0.9396135265700483,
+  "mean_length_final_window": 482.1111111111111,
+  "crash_rate_final_window": 0.004830917874396135,
+  "mean_crash_position_final_window": 100.0,
+  "total_episodes": 4248,
+  "global_steps": 1999872,
+  "wall_clock_seconds": 632.1930859088898
+}
