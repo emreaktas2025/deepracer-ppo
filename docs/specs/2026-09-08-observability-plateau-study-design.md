@@ -1,6 +1,6 @@
 # Observability and the Plateau — Study Design
 
-**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 6** (2026-09-09)
+**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 7** (2026-09-09)
 
 > **Revision 2 changes the instrument after measuring that Revision 1's instrument could not
 > detect its own effect.** That is a move this study exists to be suspicious of, so what
@@ -228,6 +228,57 @@ crashes avoidable by dawdling. Each time the validity check tested *a property t
 reasoned about* rather than *what a trained agent actually does*, and each time the gap was found
 only by measurement. That is a sharper methodological finding than any individual fix, and it is
 the same class of error as the one the paper's central claim describes.
+
+### Revision 7 — retracting Revision 6's gate: dawdling is correct play, not evasion
+
+Revision 6 required a *trained* blind policy to crash at a rate >= 0.10. At `max_episode_steps`
+400 it crashed **0.000 across 5 seeds** and also finished 0.000 `[observed]`
+(`deepracer/sweeps/validity_gate_trained/`). Revision 6 read that as a fourth instrument
+failure. **It is not. The requirement was wrong.**
+
+Return under the `absolute` reward at the Revision 6 configuration, computed directly:
+
+| policy | return | outcome |
+|---|---|---|
+| fast, braking at the corner | **170.8** | finishes in 367 steps |
+| always-slowest | 89.0 | reaches the cap, never finishes |
+| flat out | 11.3 | crashes at the corner |
+
+A blind agent sees the corner in its rays but cannot stop from full speed — braking needs ~9.6
+cells and only 8 are visible — so its available choices are to crash for 11.3 or cruise for 89.0.
+Choosing 89.0 is **correct play**. A sighted agent, knowing its speed, brakes early and takes
+170.8. Revision 6's gate therefore demanded that a competent agent behave incompetently, and no
+correct policy will ever satisfy it.
+
+**The instrument was working.** Blind finish rate 0.00 against a sighted policy that needs 367
+steps under a 400-step cap is not a floor effect — it is the sharpest separation this instrument
+has produced. What Revision 6 diagnosed as evasion is the pathology itself: **an agent that
+cannot observe its speed cannot go fast safely, so it goes slowly and fails to finish.**
+
+**Corrected gate (replaces Revision 6's crash-rate requirement).** The instrument must
+*discriminate the control contrast*, which is the property that actually matters:
+
+1. A **blind** policy trained to convergence must **fail** — finish rate <= 0.15.
+2. A **sighted** policy (velocity in the observation), same config, budget and seeds, must
+   **succeed** — finish rate >= 0.70.
+3. The hand-written reference-policy check of §5.0 is retained as a cheap precondition.
+
+Crash rate is **reported per cell and no longer gated on**. A blind agent that avoids crashing by
+driving slowly is exhibiting the failure under study, not escaping it.
+
+**What Revision 6 got right and what it got wrong.** Right: the 500-step cap left 40% slack, blind
+arms drifted to 0.29-0.37 finish rate, and the T-arms had little dynamic range — tightening to 400
+was correct and stands. Wrong: attributing that to crash avoidance, and voiding the grid on a
+crash-rate criterion. The grid's nulls remain suspect for the **dynamic-range** reason, not the
+crash-rate one, and are re-run under the corrected gate.
+
+**A limitation of the analogy, recorded rather than fixed.** In this testbed the slowest action is
+*always* risk-free: both lower speed tiers sit below the corner's 0.990 m/s limit, so a safe
+strategy always exists. In DeepRacer no such strategy exists — a slow car still leaves the track
+through steering error, which is why v1 crashed at ~34 steps rather than dawdling. The testbed
+therefore reproduces *velocity-blindness*, but expresses it as **failure to finish** rather than
+as DeepRacer's **crashing**. Any cross-tier claim must be stated in those terms. This is a genuine
+limit on the analogy and belongs in the write-up's limitations, not in a future revision.
 
 ---
 
