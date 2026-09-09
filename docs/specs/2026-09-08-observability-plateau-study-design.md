@@ -1,6 +1,6 @@
 # Observability and the Plateau — Study Design
 
-**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 3** (2026-09-08)
+**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 4** (2026-09-08)
 
 > **Revision 2 changes the instrument after measuring that Revision 1's instrument could not
 > detect its own effect.** That is a move this study exists to be suspicious of, so what
@@ -112,6 +112,33 @@ So the two tiers need different endpoints, declared here in advance:
 Mean episodic length remains *reported* for the testbed as a descriptive statistic; it no longer
 decides anything there.
 
+### Revision 4 — pre-registering what the sweep was still free to choose
+
+Two things the T1-T5 grid needed before it could run, both fixed here **before any cell is
+executed**.
+
+**Per-run training budget: 300,000 steps.** Revisions 1-3 fixed the seed counts but never the
+budget, leaving it free to be chosen after seeing results. It is set to 300,000 because that is
+the budget at which **both instrument gates were validated** (§5.0 and the learning gate) — so
+the sweep measures the same regime the instrument was shown to work in, rather than a regime
+nobody has checked. Measured cost: ~77 s per run single-threaded, ~3.6 CPU-hours for all 170
+runs `[observed]`. An observable run already reaches ~0.95 finish rate by 150k `[observed]`, so
+300k is generous rather than marginal; the binding question is whether *blind* arms have time to
+degrade, and the learning gate shows they do.
+
+**The grid is decided on finish rate.** Revision 3 made finish rate the testbed tier's primary
+endpoint; T1, T2, T3 and T5 are therefore decided on it, with mean episodic length and crash
+rate reported alongside as descriptive statistics. The §6 analysis plan — IQM with stratified
+bootstrap 95% CIs, probability of improvement, and a permutation test on the T1 interaction
+contrast — applies to finish rate unchanged.
+
+**T4 is restated** (see §5.1). Its Revision 1 form predicted the *plateau in episode length*
+would equal steps-to-first-corner. Episode length no longer carries that meaning under a step
+cap, so the prediction is restated in the quantity that does: **the mean track position at which
+a blind agent crashes should equal the corner's position, and move with it.** This is the same
+mechanism claim — the hypothesis predicts *where* failure occurs, not merely that it does — in
+the variable the instrument now measures.
+
 ---
 
 ## 1. Claim
@@ -220,7 +247,7 @@ about whether the effect is there.
 | T1 | reward {v1 ratio, v2 absolute} x obs {k=1, k=4} | 10 | 40 | **The confound.** The exact 2x2 that commit `af4ee8b` changed jointly. Predicts a large observability main effect, a small reward main effect, no interaction. |
 | T2 | k in {1,2,3,4}, v1 reward held | 10 | 40 | **Step vs. smooth.** A step at k=1→2 indicates information (one finite difference = velocity). A smooth curve in k indicates capacity, and refutes H_obs as stated. |
 | T3 | k=1 + explicit velocity · k=4 shuffled · GRU at k=1 | 10 | 30 | **Mechanism vs. capacity.** Three routes to recovering velocity should all escape; shuffled stacking — identical input dimension and parameter count, temporal order destroyed — should not. Excludes H_capacity. |
-| T4 | distance to first hard corner in {short, med, long}, k=1 | 10 | 30 | **The quantitative prediction.** Plateau length should equal steps-to-first-corner and track it as the corner moves. |
+| T4 | `first_corner_at` in {100, 150, 200}, k=1 | 10 | 30 | **The quantitative prediction** (restated, Revision 4). The mean track position at which a blind agent crashes must equal the corner's position and move with it; a regression of mean crash position on `first_corner_at` should have slope ~1. Predicting *where* failure occurs is what makes this a mechanism claim rather than a comparison. Finish rate reported alongside. |
 | T5 | inertia in {0, 0.75, 0.96} x k in {1,4} | 5 | 30 | **Falsification, as a margin dose-response** (revised). The predictor is not inertia but the braking-to-horizon margin. At inertia 0 velocity is not hidden at all, and at 0.75 braking costs 1.92 cells against an 8-cell horizon so it is hidden but irrelevant `[observed]` — the effect **must be absent at both**, and present only at 0.96 where braking (~7.5 cells) approaches the horizon. An effect at 0 or 0.75 means the environment is rigged or the effect is an artifact. Strictly stronger than Revision 1's single-point condition. |
 
 T5 exists because the standing objection to a purpose-built environment is that it was
