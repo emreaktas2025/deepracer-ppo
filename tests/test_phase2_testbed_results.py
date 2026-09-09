@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 
 from analysis.phase2_testbed_results import (
-    CRASH_RATE_PRECONDITION_THRESHOLD,
-    check_crash_rate_precondition,
+    BLIND_FINISH_THRESHOLD,
+    SIGHTED_FINISH_THRESHOLD,
+    check_control_contrast_precondition,
     iqm,
     iqm_ci,
     iqm_diff_ci,
@@ -147,59 +148,68 @@ def test_load_experiment_groups_by_cell_and_sorts_by_seed(tmp_path, monkeypatch)
     assert [r['seed'] for r in by_cell['ratio_k4']] == [0, 1]
 
 
-def _blind_record(crash_rate: float) -> dict:
-    return {
-        'config': {'include_velocity': False, 'num_frames': 1, 'policy': 'mlp'},
-        'crash_rate_final_window': crash_rate,
-    }
-
-
-def _non_blind_record(crash_rate: float, **cfg_overrides) -> dict:
+def _record(finish_rate: float, **cfg_overrides) -> dict:
     cfg = {'include_velocity': False, 'num_frames': 1, 'policy': 'mlp'}
     cfg.update(cfg_overrides)
-    return {'config': cfg, 'crash_rate_final_window': crash_rate}
+    return {'config': cfg, 'finish_rate': finish_rate}
 
 
-def test_crash_rate_precondition_passes_when_blind_arms_crash_materially():
+def test_control_contrast_precondition_passes_when_blind_fails_and_sighted_succeeds():
     loaded = {
-        'T1': {'ratio_k1': [_blind_record(0.3), _blind_record(0.25)]},
-        'T4': {'corner100': [_blind_record(0.15)]},
+        'T1': {'ratio_k1': [_record(0.05), _record(0.10)]},
+        'T3': {'explicit_velocity_k1': [_record(0.85, include_velocity=True),
+                                         _record(0.75, include_velocity=True)]},
     }
-    assert check_crash_rate_precondition(loaded) is True
+    assert check_control_contrast_precondition(loaded) is True
 
 
-def test_crash_rate_precondition_fails_on_the_f4_near_zero_pattern():
-    # The actual Revision 5 grid's pattern: crash_rate 0.00-0.01 everywhere.
+def test_control_contrast_precondition_fails_when_blind_finishes_too_often():
+    # Blind mean 0.30 > BLIND_FINISH_THRESHOLD (0.15) -- the contrast the
+    # whole instrument depends on isn't there even though sighted is fine.
     loaded = {
-        'T1': {'ratio_k1': [_blind_record(0.0), _blind_record(0.01)]},
-        'T4': {'corner100': [_blind_record(0.0)], 'corner150': [_blind_record(0.0)]},
+        'T1': {'ratio_k1': [_record(0.30), _record(0.30)]},
+        'T3': {'explicit_velocity_k1': [_record(0.85, include_velocity=True)]},
     }
-    assert check_crash_rate_precondition(loaded) is False
+    assert check_control_contrast_precondition(loaded) is False
 
 
-def test_crash_rate_precondition_ignores_non_blind_cells():
-    # T3's explicit-velocity arm crashes plenty, but it is NOT the blind
-    # condition -- it must not paper over a near-zero blind crash rate.
+def test_control_contrast_precondition_fails_when_sighted_doesnt_clear_the_bar():
+    # This is the Revision 5 dynamic-range failure mode: sighted mean 0.50
+    # < SIGHTED_FINISH_THRESHOLD (0.70), even with a low blind rate.
     loaded = {
-        'T1': {'absolute_k1': [_blind_record(0.0), _blind_record(0.0)]},
+        'T1': {'ratio_k1': [_record(0.10), _record(0.10)]},
+        'T3': {'explicit_velocity_k1': [_record(0.50, include_velocity=True)]},
+    }
+    assert check_control_contrast_precondition(loaded) is False
+
+
+def test_control_contrast_precondition_ignores_cells_that_are_neither_pure_blind_nor_sighted():
+    # T3's shuffled/GRU arms are neither pure-blind (k=1, mlp) nor the
+    # explicit-velocity sighted condition -- they must not be pooled into
+    # either side of the contrast.
+    loaded = {
+        'T1': {'absolute_k1': [_record(0.05), _record(0.05)]},
         'T3': {
-            'explicit_velocity_k1': [_non_blind_record(0.9, include_velocity=True)],
-            'shuffled_k4': [_non_blind_record(0.8, num_frames=4, shuffle_frames=True)],
-            'gru_k1': [_non_blind_record(0.7, policy='gru')],
+            'explicit_velocity_k1': [_record(0.85, include_velocity=True)],
+            'shuffled_k4': [_record(0.60, num_frames=4, shuffle_frames=True)],
+            'gru_k1': [_record(0.40, policy='gru')],
         },
     }
-    assert check_crash_rate_precondition(loaded) is False
+    assert check_control_contrast_precondition(loaded) is True
 
 
-def test_crash_rate_precondition_fails_when_no_blind_cells_are_present():
-    loaded = {'T3': {'explicit_velocity_k1': [_non_blind_record(0.9, include_velocity=True)]}}
-    assert check_crash_rate_precondition(loaded) is False
+def test_control_contrast_precondition_fails_when_either_side_is_missing():
+    loaded = {'T3': {'explicit_velocity_k1': [_record(0.9, include_velocity=True)]}}
+    assert check_control_contrast_precondition(loaded) is False
+    loaded = {'T1': {'ratio_k1': [_record(0.05)]}}
+    assert check_control_contrast_precondition(loaded) is False
 
 
-def test_crash_rate_precondition_threshold_is_documented_and_reused_by_the_gate():
+def test_control_contrast_thresholds_are_documented_and_reused_by_the_gate():
     # Keeps the analysis-layer precondition and the trained-agent gate
-    # script from silently drifting apart on what "materially non-zero"
-    # means.
+    # script from silently drifting apart on what "fails" and "succeeds"
+    # mean.
     import importlib
     gate = importlib.import_module('testbed.validity_gate_trained')
-    assert CRASH_RATE_PRECONDITION_THRESHOLD == gate.THRESHOLD
+    assert BLIND_FINISH_THRESHOLD == gate.THRESHOLDS['blind'][1]
+    assert SIGHTED_FINISH_THRESHOLD == gate.THRESHOLDS['sighted'][1]

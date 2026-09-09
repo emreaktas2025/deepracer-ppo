@@ -541,68 +541,83 @@ def report_t5(rng: np.random.Generator) -> None:
 
 # --------------------------------------------------------------------------
 
-CRASH_RATE_PRECONDITION_THRESHOLD = 0.10
-# spec §0 Revision 6 / F4: crash_rate was 0.00-0.01 across every cell of the
-# Revision 5 grid because a learned policy found a degenerate "dawdle below
-# the corner's limit speed" escape the design didn't anticipate -- a null
-# result from a grid where nobody crashes is a statement about the
-# instrument, not about H_obs. This is the same 0.10 threshold and the same
-# reasoning as testbed/validity_gate_trained.py's THRESHOLD: an order of
-# magnitude above the observed noise floor, and far below the >50% majority
-# the deliberately-incompetent hand-written reference policy is held to.
+# spec §0 Revision 7 retracts Revision 6's crash-rate gate: a blind policy
+# that avoids crashing by driving slowly is exhibiting the pathology under
+# study (it cannot go fast safely without observing its own speed), not
+# escaping it -- computed returns at this config make dawdling (89.0) the
+# *correct* play against crashing (11.3), so requiring a materially
+# non-zero blind crash rate demanded a competent agent behave incompetently.
+# The corrected precondition instead checks that the CONTROL CONTRAST itself
+# discriminates: a blind policy must fail to finish (this is where the
+# pathology actually shows up -- as a failure to finish, not a crash) and a
+# sighted policy, otherwise identical, must succeed. These are the same
+# thresholds testbed/validity_gate_trained.py's standalone gate uses and for
+# the same reason (see that module's docstring for the full retraction).
+BLIND_FINISH_THRESHOLD = 0.15    # blind arms' mean finish rate must be <= this
+SIGHTED_FINISH_THRESHOLD = 0.70  # sighted arms' mean finish rate must be >= this
 
 
-def check_crash_rate_precondition(loaded: dict[str, dict[str, list[dict]]]) -> bool:
-    """
-    Scans every loaded experiment's cells for the "purely blind" condition
-    (include_velocity=False, num_frames=1, policy='mlp' -- the strictest
-    form of blindness this environment expresses, and the condition T1's
-    k=1 cells, T2's k1 cell, T4's cells and T5's k=1 cells all share) and
-    checks the mean crash_rate_final_window across every seed of every such
-    cell against CRASH_RATE_PRECONDITION_THRESHOLD. Prints a prominent
-    banner if it fails. Returns True iff the precondition holds -- callers
-    print the arm verdicts regardless (they are still genuine descriptions
-    of what happened), but a False return means those verdicts must not be
-    read as evidence about H_obs, and the banner says so explicitly.
-    """
-    blind_crash_rates: list[float] = []
-    for sweep_dir, by_cell in loaded.items():
-        for cell_id, records in by_cell.items():
+def _cells_matching(loaded: dict[str, dict[str, list[dict]]], **cfg_filter) -> list[dict]:
+    """All per-seed records across every loaded experiment whose config matches
+    every key/value in cfg_filter (num_frames=1, policy='mlp' unless overridden)."""
+    filt = {'num_frames': 1, 'policy': 'mlp', **cfg_filter}
+    out = []
+    for by_cell in loaded.values():
+        for records in by_cell.values():
             for r in records:
                 cfg = r.get('config', {})
-                if (cfg.get('include_velocity') is False
-                        and cfg.get('num_frames') == 1
-                        and cfg.get('policy', 'mlp') == 'mlp'):
-                    blind_crash_rates.append(r['crash_rate_final_window'])
+                if all(cfg.get(k) == v for k, v in filt.items()):
+                    out.append(r)
+    return out
+
+
+def check_control_contrast_precondition(loaded: dict[str, dict[str, list[dict]]]) -> bool:
+    """
+    Spec §0 Revision 7's corrected instrument-validity precondition: instead
+    of gating on crash rate (retracted -- see the module-level comment
+    above), checks that the grid's own blind vs. sighted cells reproduce the
+    control contrast the whole instrument depends on -- blind fails to
+    finish (mean finish rate <= BLIND_FINISH_THRESHOLD), sighted succeeds
+    (mean finish rate >= SIGHTED_FINISH_THRESHOLD). Prints a prominent
+    banner either way. Returns True iff both hold; callers still print every
+    arm verdict regardless (they are genuine descriptions of what
+    happened), but a False return means those verdicts must not be read as
+    evidence about H_obs -- the banner says so explicitly.
+    """
+    blind = _cells_matching(loaded, include_velocity=False)
+    sighted = _cells_matching(loaded, include_velocity=True)
 
     print('\n' + '#' * 78)
-    print('# INSTRUMENT-VALIDITY PRECONDITION (spec §0 Revision 6)')
+    print('# INSTRUMENT-VALIDITY PRECONDITION (spec §0 Revision 7: control contrast)')
     print('#' * 78)
-    if not blind_crash_rates:
-        print('  No purely-blind (include_velocity=False, num_frames=1, policy=mlp) cells')
-        print('  found in the loaded sweep data -- cannot check the precondition.')
+    if not blind or not sighted:
+        print(f'  blind (include_velocity=False, k=1, mlp) cells found: {len(blind)} runs.')
+        print(f'  sighted (include_velocity=True, k=1, mlp) cells found: {len(sighted)} runs.')
+        print('  Cannot check the precondition without both conditions present.')
         print('#' * 78)
         return False
 
-    mean_crash = float(np.mean(blind_crash_rates))
-    print(f'  Purely-blind cells found: {len(blind_crash_rates)} runs. '
-          f'Mean crash_rate_final_window = {mean_crash:.4f} '
-          f'(threshold >= {CRASH_RATE_PRECONDITION_THRESHOLD}).')
-    if mean_crash >= CRASH_RATE_PRECONDITION_THRESHOLD:
-        print('  PASSES: the blind arms crash at a materially non-zero rate. '
-              'Arm verdicts below may be read as evidence about H_obs.')
+    blind_mean = float(np.mean([r['finish_rate'] for r in blind]))
+    sighted_mean = float(np.mean([r['finish_rate'] for r in sighted]))
+    blind_pass = blind_mean <= BLIND_FINISH_THRESHOLD
+    sighted_pass = sighted_mean >= SIGHTED_FINISH_THRESHOLD
+
+    print(f'  blind:   {len(blind)} runs, mean finish_rate = {blind_mean:.4f} '
+          f'(must be <= {BLIND_FINISH_THRESHOLD}) -> {"PASS" if blind_pass else "FAIL"}')
+    print(f'  sighted: {len(sighted)} runs, mean finish_rate = {sighted_mean:.4f} '
+          f'(must be >= {SIGHTED_FINISH_THRESHOLD}) -> {"PASS" if sighted_pass else "FAIL"}')
+
+    if blind_pass and sighted_pass:
+        print('  PASSES: the control contrast discriminates. Arm verdicts below may be')
+        print('  read as evidence about H_obs.')
         print('#' * 78)
         return True
 
-    print('  FAILS. The pathology this testbed exists to manufacture -- crashing at a')
-    print('  corner the agent could not slow for -- occurred at a near-zero rate in the')
-    print('  blind arms. Per spec §0 Revision 6 / F4: a null result from a grid where')
-    print('  nobody crashes is a statement about the instrument, not about H_obs.')
     print()
     print('  >>> NONE OF THE ARM VERDICTS BELOW MAY BE READ AS EVIDENCE ABOUT H_obs. <<<')
-    print('  They are printed for the record only. See docs/findings/2026-09-08-')
-    print('  testbed-validity.md and the spec\'s §0 revision history before citing any')
-    print('  of them.')
+    print('  The control contrast this instrument depends on did not discriminate at')
+    print('  production scale. See docs/specs/2026-09-08-observability-plateau-study-')
+    print('  design.md §0 Revision 7 before citing any arm verdict below.')
     print('#' * 78)
     return False
 
@@ -613,7 +628,7 @@ def main() -> None:
         sweep_dir: load_experiment(sweep_dir)
         for sweep_dir in ('T1', 'T1_budget500k', 'T2', 'T3', 'T4', 'T5')
     }
-    check_crash_rate_precondition(all_loaded)
+    check_control_contrast_precondition(all_loaded)
 
     t1_by_cell = all_loaded['T1']
     report_t1_budget_robustness(np.random.default_rng(RNG_SEED), np.random.default_rng(RNG_SEED))

@@ -1,0 +1,10 @@
+{
+  "condition": "sighted",
+  "seed": 3,
+  "crash_rate_final_window": 0.009940357852882704,
+  "finish_rate_final_window": 0.0,
+  "n_episodes_final_window": 503,
+  "total_episodes": 5077,
+  "global_steps": 1999872,
+  "wall_clock_seconds": 543.3992471694946
+}
