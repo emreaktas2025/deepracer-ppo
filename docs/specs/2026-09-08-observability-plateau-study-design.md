@@ -1,6 +1,6 @@
 # Observability and the Plateau — Study Design
 
-**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 2** (2026-09-08)
+**Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 3** (2026-09-08)
 
 > **Revision 2 changes the instrument after measuring that Revision 1's instrument could not
 > detect its own effect.** That is a move this study exists to be suspicious of, so what
@@ -55,6 +55,62 @@ The reward functions, the speed tiers, the corner geometry, `NUM_RAYS`, the prim
 the DeepRacer confirmation cells of §5.2, and every pre-declared criterion in §6. The
 hypotheses of §3 are untouched. This revision changes the instrument's sensitivity, not what
 is being asked of it.
+
+### Revision 3 — the invariant was wrong, not just its value
+
+Revision 2 raised `inertia` to 0.96 and predicted the blind reference policy would then fail.
+It did not: **0 crashes in 20 seeds** `[observed]`. The invariant itself was mis-stated.
+
+`braking_distance > NUM_RAYS` was computed at *top speed*, but at `inertia = 0.96` the time
+constant is 25 steps, so reaching ~95% of the top tier takes ~73 steps covering **~60 cells** —
+and the corner sat at cell **40**. The car was still accelerating when it arrived, reaching the
+corner at 1.07 m/s rather than 1.2, and braking from 1.07 costs only ~4 cells against the 8-ray
+horizon. It stopped comfortably in time.
+
+Derived, and matching the measured crossover between `first_corner_at` 60 and 80 `[observed]`:
+
+| `first_corner_at` | steps to arrive | speed on arrival | braking cells | exceeds 8-ray horizon |
+|---|---|---|---|---|
+| 40 | 55 | 1.073 | 4.07 | no |
+| 60 | 73 | 1.139 | 7.31 | no |
+| **80** | 91 | 1.171 | 8.49 | **yes** |
+| **100** | 108 | 1.185 | 9.56 | **yes** |
+| 120 | 124 | 1.192 | 9.61 | yes |
+
+**Corrected invariant (§4).** Both conditions must hold:
+
+```
+braking_distance(v_attained_at_corner) > NUM_RAYS
+first_corner_at  >=  distance_to_reach_top_speed(inertia)     # ~60 cells at inertia 0.96
+```
+
+The second was missing. A corner the agent reaches before it is up to speed cannot test whether
+the agent can shed speed.
+
+**Configuration change:** `length` 300 → **400**, `first_corner_at` 40 → **100**,
+`max_episode_steps` 400 → **500**. The cap sits between the fastest feasible traverse (~358
+steps) and a slowest-tier traverse (~824 steps), so a crawler truncates unfinished while a
+fast-but-safe policy finishes.
+
+### Revision 3 — the testbed gets its own primary endpoint
+
+Revision 2's step cap fixed the dawdling optimum and, in doing so, **inverted the meaning of
+episode length**. Measured at 300k steps `[observed]`: the observable agent improved by getting
+*shorter* (380.9 → 345.5, finishing below the cap) while the blind agent converged to *idling at
+the cap* (381.9 → 400.0). Longer now means worse — the opposite of the DeepRacer tier, where
+episodes end on crash and length tracks progress.
+
+So the two tiers need different endpoints, declared here in advance:
+
+- **Testbed tier primary endpoint: finish rate** — the fraction of episodes reaching the end of
+  the track within `max_episode_steps`. Monotone in performance, immune to the length inversion,
+  and ungameable by either dawdling or crashing early. Measured to separate the conditions
+  completely at 20/20 observable versus 0/20 blind `[observed]`.
+- **DeepRacer tier primary endpoint: unchanged** — mean episodic length over the final 10% of
+  training steps. Every pre-declared criterion in §6 for cells C/A/B/D/E stands as written.
+
+Mean episodic length remains *reported* for the testbed as a descriptive statistic; it no longer
+decides anything there.
 
 ---
 
@@ -113,9 +169,14 @@ A minimal racing MDP that manufactures the pathology on purpose at ~10^4 steps/s
   commanded tier were the speed, velocity would be fully determined by the last action and
   there would be no hidden state. Inertia is what makes velocity genuinely unobservable —
   but only if it is large enough that stopping in time needs more distance than the sensors
-  can see. **The binding invariant is `braking_distance(inertia, tiers) > NUM_RAYS`**
-  (Revision 2; at 0.96 braking costs ~7.5 cells against an 8-cell horizon). A value that
-  violates it produces an environment where velocity is hidden and irrelevant.
+  can see, **and** the corner is far enough away that the agent is actually at speed when it
+  arrives. **The binding invariant has two parts** (corrected in Revision 3):
+  `braking_distance(v_attained_at_corner) > NUM_RAYS` **and**
+  `first_corner_at >= distance_to_reach_top_speed(inertia)`. At `inertia = 0.96` the second
+  requires `first_corner_at` of at least ~60 cells; the study uses **100**, where braking
+  costs 9.56 cells against an 8-cell horizon. Violating either part produces an environment
+  where velocity is hidden and irrelevant — which is what Revisions 1 and 2 each did, in
+  different ways.
 - **Observation is geometry only** — rays to the track boundary ahead, a function of
   position. This mirrors DeepRacer, where cameras and LIDAR report where the car is and
   never how fast it is going.
@@ -146,7 +207,7 @@ parameter changes.
 A **blind reference policy** — velocity excluded from the observation, single frame, no
 memory, acting only on the current rays ("brake if any ray shows the corner, else full
 speed") — **must fail** in the configured environment: it must crash on a majority of
-episodes across 20 seeds. Its survival is what made Revision 1's instrument inert, and no
+episodes across 20 seeds, and its **finish rate must be near zero**. Its survival is what made Revision 1's instrument inert, and no
 result from an environment it can beat carries information about H_obs.
 
 This is a gate, not a result. It says the instrument can register the effect; it says nothing
