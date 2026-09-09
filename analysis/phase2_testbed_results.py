@@ -190,9 +190,15 @@ def stratified_bootstrap_slope(x_to_ys: dict[float, list[float]], n_boot: int = 
 # Loading sweep results
 # --------------------------------------------------------------------------
 
-def load_experiment(experiment: str) -> dict[str, list[dict]]:
-    """cell_id -> list of per-seed result records, sorted by seed."""
-    pattern = str(SWEEP_DIR / experiment / '*.json')
+def load_experiment(sweep_dir: str) -> dict[str, list[dict]]:
+    """
+    cell_id -> list of per-seed result records, sorted by seed. `sweep_dir`
+    is the directory under deepracer/sweeps/ -- normally the experiment
+    name, but the T1 budget-robustness check (spec §0 Revision 5) writes its
+    500k-step run to a differently-named directory (`T1_budget500k`) so it
+    cannot collide with the production `T1` (2,000,000-step) directory.
+    """
+    pattern = str(SWEEP_DIR / sweep_dir / '*.json')
     by_cell: dict[str, list[dict]] = {}
     for path in sorted(glob.glob(pattern)):
         with open(path) as f:
@@ -227,20 +233,13 @@ def print_cell_summary(cell_id: str, records: list[dict]) -> None:
 # T1
 # --------------------------------------------------------------------------
 
-def report_t1(rng: np.random.Generator) -> None:
-    print('\n' + '=' * 78)
-    print('T1 -- reward {ratio, absolute} x observability {k=1, k=4}')
-    print('Pre-declared prediction: large observability main effect, small reward')
-    print('main effect, no interaction.')
-    print('=' * 78)
-    by_cell = load_experiment('T1')
-    expected = {'ratio_k1', 'ratio_k4', 'absolute_k1', 'absolute_k4'}
-    if set(by_cell) != expected:
-        print(f'  INCOMPLETE: found cells {sorted(by_cell)}, expected {sorted(expected)}')
-        return
-    for cell_id in ('ratio_k1', 'ratio_k4', 'absolute_k1', 'absolute_k4'):
-        print_cell_summary(cell_id, by_cell[cell_id])
-
+def compute_t1_verdict(by_cell: dict[str, list[dict]], rng: np.random.Generator) -> dict:
+    """
+    The T1 statistics and verdict classification, factored out of the report
+    so the pre-registered budget-robustness check (spec §0 Revision 5) can
+    run it twice -- at 2,000,000 and 500,000 steps -- and compare the
+    classification, not just eyeball two printouts.
+    """
     ratio_k1, ratio_k4 = finish_rates(by_cell['ratio_k1']), finish_rates(by_cell['ratio_k4'])
     absolute_k1, absolute_k4 = finish_rates(by_cell['absolute_k1']), finish_rates(by_cell['absolute_k4'])
 
@@ -250,33 +249,95 @@ def report_t1(rng: np.random.Generator) -> None:
         ratio_k1, ratio_k4, absolute_k1, absolute_k4, rng=rng,
     )
 
-    print(f'\n  Observability main effect (k4 - k1, pooled over reward): {fmt_ci(*obs_effect)}')
-    print(f'  Reward main effect (absolute - ratio, pooled over k):    {fmt_ci(*reward_effect)}')
-    print(f'  Interaction contrast: {contrast:+.3f}   permutation p = {p_interaction:.4f} '
-          f'({N_PERM} permutations)')
-
     obs_detectable = not (obs_effect[1] <= 0 <= obs_effect[2])
     reward_detectable = not (reward_effect[1] <= 0 <= reward_effect[2])
     obs_large = obs_detectable and abs(obs_effect[0]) > abs(reward_effect[0])
     interaction_present = p_interaction < 0.05
 
-    print('\n  VERDICT vs. pre-declared prediction:')
-    print(f'    observability main effect: {"DETECTED" if obs_detectable else "not detected"} '
-          f'(CI {"excludes" if obs_detectable else "includes"} 0)')
-    print(f'    reward main effect:        {"DETECTED" if reward_detectable else "not detected"} '
-          f'(CI {"excludes" if reward_detectable else "includes"} 0)')
-    print(f'    interaction:               {"PRESENT" if interaction_present else "absent"} '
-          f'(p {"<" if interaction_present else ">="} 0.05)')
     if obs_large and not reward_detectable and not interaction_present:
-        print('    -> MATCHES prediction: large observability effect, small/no reward effect, no interaction.')
+        label = 'MATCHES'
     elif reward_detectable and abs(reward_effect[0]) >= abs(obs_effect[0]):
+        label = 'CONTRADICTS_H_OBS_FRAMING'
+    elif interaction_present:
+        label = 'CONTRADICTS_NO_INTERACTION'
+    else:
+        label = 'PARTIAL'
+
+    return {
+        'obs_effect': obs_effect, 'reward_effect': reward_effect,
+        'contrast': contrast, 'p_interaction': p_interaction,
+        'obs_detectable': obs_detectable, 'reward_detectable': reward_detectable,
+        'interaction_present': interaction_present, 'label': label,
+    }
+
+
+def print_t1_verdict(v: dict) -> None:
+    print(f'\n  Observability main effect (k4 - k1, pooled over reward): {fmt_ci(*v["obs_effect"])}')
+    print(f'  Reward main effect (absolute - ratio, pooled over k):    {fmt_ci(*v["reward_effect"])}')
+    print(f'  Interaction contrast: {v["contrast"]:+.3f}   permutation p = {v["p_interaction"]:.4f} '
+          f'({N_PERM} permutations)')
+    print('\n  VERDICT vs. pre-declared prediction:')
+    print(f'    observability main effect: {"DETECTED" if v["obs_detectable"] else "not detected"} '
+          f'(CI {"excludes" if v["obs_detectable"] else "includes"} 0)')
+    print(f'    reward main effect:        {"DETECTED" if v["reward_detectable"] else "not detected"} '
+          f'(CI {"excludes" if v["reward_detectable"] else "includes"} 0)')
+    print(f'    interaction:               {"PRESENT" if v["interaction_present"] else "absent"} '
+          f'(p {"<" if v["interaction_present"] else ">="} 0.05)')
+    if v['label'] == 'MATCHES':
+        print('    -> MATCHES prediction: large observability effect, small/no reward effect, no interaction.')
+    elif v['label'] == 'CONTRADICTS_H_OBS_FRAMING':
         print('    -> CONTRADICTS H_obs\'s framing: reward main effect is comparable to or larger than '
               'observability. Report this plainly -- it is a pre-declared possible outcome.')
-    elif interaction_present:
+    elif v['label'] == 'CONTRADICTS_NO_INTERACTION':
         print('    -> CONTRADICTS the "no interaction" prediction: reward and observability interact. '
               'Report this plainly.')
     else:
         print('    -> PARTIAL match; see the effect sizes above rather than a single label.')
+
+
+def report_t1(rng: np.random.Generator, sweep_dir: str = 'T1', label: str = 'T1 (2,000,000 steps)') -> dict | None:
+    print('\n' + '=' * 78)
+    print(f'{label} -- reward {{ratio, absolute}} x observability {{k=1, k=4}}')
+    print('Pre-declared prediction: large observability main effect, small reward')
+    print('main effect, no interaction.')
+    print('=' * 78)
+    by_cell = load_experiment(sweep_dir)
+    expected = {'ratio_k1', 'ratio_k4', 'absolute_k1', 'absolute_k4'}
+    if set(by_cell) != expected:
+        print(f'  INCOMPLETE: found cells {sorted(by_cell)}, expected {sorted(expected)}')
+        return None
+    for cell_id in ('ratio_k1', 'ratio_k4', 'absolute_k1', 'absolute_k4'):
+        print_cell_summary(cell_id, by_cell[cell_id])
+
+    verdict = compute_t1_verdict(by_cell, rng)
+    print_t1_verdict(verdict)
+    return verdict
+
+
+def report_t1_budget_robustness(rng_2m: np.random.Generator, rng_500k: np.random.Generator) -> None:
+    """
+    Spec §0 Revision 5's pre-registered check: T1 run at both 2,000,000 and
+    500,000 steps. Conclusions must not depend on the budget -- if the two
+    verdicts differ, that divergence is reported as the finding, not
+    resolved by preferring one budget's result.
+    """
+    print('\n' + '=' * 78)
+    print('T1 BUDGET-ROBUSTNESS CHECK (spec §0 Revision 5): 2,000,000 vs. 500,000 steps')
+    print('=' * 78)
+    v2m = report_t1(rng_2m, sweep_dir='T1', label='T1 @ 2,000,000 steps (production)')
+    v500k = report_t1(rng_500k, sweep_dir='T1_budget500k', label='T1 @ 500,000 steps (robustness check)')
+
+    print('\n' + '-' * 78)
+    if v2m is None or v500k is None:
+        print('  INCOMPLETE: cannot compare budgets until both T1 runs have finished.')
+        return
+    if v2m['label'] == v500k['label']:
+        print(f'  BUDGET-ROBUST: both budgets give the same verdict ({v2m["label"]}).')
+    else:
+        print(f'  BUDGET-DEPENDENT RESULT: 2M gives {v2m["label"]}, 500k gives {v500k["label"]}.')
+        print('  Per spec §0 Revision 5, this divergence IS the finding -- reported as such, not')
+        print('  resolved by preferring either budget\'s verdict.')
+    print('-' * 78)
 
 
 # --------------------------------------------------------------------------
@@ -483,7 +544,7 @@ def report_t5(rng: np.random.Generator) -> None:
 def main() -> None:
     print(__doc__)
     t1_by_cell = load_experiment('T1')
-    report_t1(np.random.default_rng(RNG_SEED))
+    report_t1_budget_robustness(np.random.default_rng(RNG_SEED), np.random.default_rng(RNG_SEED))
     report_t2(np.random.default_rng(RNG_SEED))
     report_t3(np.random.default_rng(RNG_SEED), t1_by_cell if t1_by_cell else None)
     report_t4(np.random.default_rng(RNG_SEED))

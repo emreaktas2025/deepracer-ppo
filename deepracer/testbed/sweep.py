@@ -33,11 +33,16 @@ recorded so they are auditable rather than silent:
   or "k=..." phrasing.
 
 Every run's full config, seed and endpoint statistics are written to
-`deepracer/sweeps/<experiment>/<cell_id>__seed<seed>.json`, one file per
-run, keyed by (experiment, cell_id, seed) via the file name. A run whose file
+`deepracer/sweeps/<sweep_dir>/<cell_id>__seed<seed>.json`, one file per
+run, keyed by (sweep_dir, cell_id, seed) via the path. A run whose file
 already exists is skipped without being retrained, which is what makes an
 interrupted sweep resumable at the level of individual runs rather than
-whole experiments.
+whole experiments. `sweep_dir` is normally just the experiment name, but can
+be overridden with `--tag` -- used for the pre-registered T1 budget-
+robustness check (spec §0 Revision 5): `--experiment T1 --budget 500000
+--tag T1_budget500k` runs the same T1 grid at a different budget into its
+own directory, so it cannot collide with or overwrite the production T1
+results at 2,000,000 steps.
 """
 from __future__ import annotations
 
@@ -55,7 +60,8 @@ if str(_TESTBED_ROOT) not in sys.path:
 
 from testbed.env import TestbedConfig  # noqa: E402
 
-BUDGET = 300_000                      # spec §0 Revision 4
+BUDGET = 2_000_000                    # spec §0 Revision 5 -- measured, not asserted
+ROBUSTNESS_BUDGET = 500_000           # spec §0 Revision 5 -- T1 budget-robustness check
 DEFAULT_WORKERS = 8                   # 8 performance cores on the target machine
 SWEEP_DIR = _TESTBED_ROOT / 'sweeps'
 WINDOW_FRACTION = 0.1                 # final 10% of steps -- spec §6 primary endpoint window
@@ -160,18 +166,19 @@ def grid_t5() -> list[tuple[str, TestbedConfig, int]]:
 GRIDS = {'T1': grid_t1, 'T2': grid_t2, 'T3': grid_t3, 'T4': grid_t4, 'T5': grid_t5}
 
 
-def result_path(experiment: str, cell_id: str, seed: int) -> Path:
-    return SWEEP_DIR / experiment / f'{cell_id}__seed{seed}.json'
+def result_path(sweep_dir: str, cell_id: str, seed: int) -> Path:
+    return SWEEP_DIR / sweep_dir / f'{cell_id}__seed{seed}.json'
 
 
-def _run_one(job: tuple[str, str, dict, int, int]) -> tuple[str, str]:
+def _run_one(job: tuple[str, str, str, dict, int, int]) -> tuple[str, str]:
     """
     Worker entry point. Runs exactly one (experiment, cell_id, seed) and
-    writes its result file. Executed in a separate process, so all imports
-    it needs are re-done here rather than assumed from the parent's state.
+    writes its result file under `sweep_dir` (normally == experiment; see
+    `--tag`). Executed in a separate process, so all imports it needs are
+    re-done here rather than assumed from the parent's state.
     """
-    experiment, cell_id, cfg_dict, seed, budget = job
-    path = result_path(experiment, cell_id, seed)
+    sweep_dir, experiment, cell_id, cfg_dict, seed, budget = job
+    path = result_path(sweep_dir, cell_id, seed)
     if path.exists():
         return str(path), 'skipped'
 
@@ -199,6 +206,7 @@ def _run_one(job: tuple[str, str, dict, int, int]) -> tuple[str, str]:
 
     record = {
         'experiment': experiment,
+        'sweep_dir': sweep_dir,
         'cell_id': cell_id,
         'seed': seed,
         'config': cfg_dict,
@@ -221,11 +229,14 @@ def _run_one(job: tuple[str, str, dict, int, int]) -> tuple[str, str]:
     return str(path), 'done'
 
 
-def build_jobs(experiments: list[str], budget: int) -> list[tuple[str, str, dict, int, int]]:
+def build_jobs(
+    experiments: list[str], budget: int, tag: str | None = None,
+) -> list[tuple[str, str, str, dict, int, int]]:
     jobs = []
     for experiment in experiments:
+        sweep_dir = tag if tag is not None else experiment
         for cell_id, cfg, seed in GRIDS[experiment]():
-            jobs.append((experiment, cell_id, dataclasses.asdict(cfg), seed, budget))
+            jobs.append((sweep_dir, experiment, cell_id, dataclasses.asdict(cfg), seed, budget))
     return jobs
 
 
@@ -238,10 +249,23 @@ def main() -> None:
     parser.add_argument('--workers', type=int, default=DEFAULT_WORKERS)
     parser.add_argument('--budget', type=int, default=BUDGET)
     parser.add_argument(
+        '--tag', type=str, default=None,
+        help=(
+            'Write results under deepracer/sweeps/<tag>/ instead of '
+            '<experiment>/ -- for the T1 budget-robustness check '
+            '(--experiment T1 --budget 500000 --tag T1_budget500k), so it '
+            "cannot collide with T1's production results. Only valid with a "
+            "single --experiment (not 'all')."
+        ),
+    )
+    parser.add_argument(
         '--dry-run', action='store_true',
         help='Print cell/run counts per experiment and exit without training.',
     )
     args = parser.parse_args()
+
+    if args.tag is not None and args.experiment == 'all':
+        parser.error('--tag requires a single --experiment, not "all".')
 
     experiments = list(GRIDS) if args.experiment == 'all' else [args.experiment]
 
@@ -256,8 +280,8 @@ def main() -> None:
         print(f'TOTAL: {total} runs')
         return
 
-    jobs = build_jobs(experiments, args.budget)
-    pending = [job for job in jobs if not result_path(job[0], job[1], job[3]).exists()]
+    jobs = build_jobs(experiments, args.budget, tag=args.tag)
+    pending = [job for job in jobs if not result_path(job[0], job[2], job[4]).exists()]
     skipped = len(jobs) - len(pending)
     print(f'{len(jobs)} runs requested, {skipped} already done, {len(pending)} to run '
           f'with {args.workers} workers.')
@@ -271,11 +295,11 @@ def main() -> None:
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = {pool.submit(_run_one, job): job for job in pending}
         for future in as_completed(futures):
-            experiment, cell_id, _, seed, _ = futures[future]
+            sweep_dir, experiment, cell_id, _, seed, _ = futures[future]
             path, status = future.result()
             done += 1
             elapsed = time.time() - t_start
-            print(f'[{done}/{len(pending)}] {experiment}/{cell_id} seed={seed} '
+            print(f'[{done}/{len(pending)}] {sweep_dir}/{cell_id} seed={seed} '
                   f'-> {status} ({elapsed:.0f}s elapsed)')
 
     print(f'Sweep chunk complete: {len(pending)} runs in {time.time() - t_start:.0f}s.')
