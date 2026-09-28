@@ -23,3 +23,65 @@ def test_select_reward_rejects_unknown_names():
     from src.run_config import select_reward
     with pytest.raises(ValueError, match='v3'):
         select_reward('v3')
+
+
+import torch
+
+from src.ppo_core import compute_gae
+
+# Finding I3's fixture: flat critic V=5, rewards 1, 1, -1 (terminal at t=2),
+# then a new episode 1, 1, 1; bootstrap value 5, rollout ends mid-episode.
+_REWARDS = torch.tensor([1., 1., -1., 1., 1., 1.])
+_VALUES = torch.full((6,), 5.0)
+
+
+def _terminal_adv_and_return(fix_dones):
+    from src.run_config import done_after_reset
+    # done_buf[t] is next_done at the top of step t; step 3 is the first
+    # observation of the new episode.
+    dones = torch.tensor([0., 0., 0., done_after_reset(fix_dones), 0., 0.])
+    adv, ret = compute_gae(_REWARDS, _VALUES, dones, last_value=torch.tensor(5.0),
+                           last_done=torch.tensor(0.0), gamma=0.99, gae_lambda=0.95)
+    return adv[2].item(), ret[2].item()
+
+
+def test_fixed_dones_give_the_correct_terminal_advantage():
+    adv, ret = _terminal_adv_and_return(fix_dones=True)
+    assert adv == pytest.approx(-6.0, abs=1e-4)
+    assert ret == pytest.approx(-1.0, abs=1e-4)
+
+
+def test_archived_dones_reproduce_finding_i3():
+    # cells C/A/B/D/E/P must keep this exact behaviour
+    adv, ret = _terminal_adv_and_return(fix_dones=False)
+    assert adv == pytest.approx(1.4741, abs=1e-4)
+    assert ret == pytest.approx(6.4741, abs=1e-4)
+
+
+def _cfg(**over):
+    base = dict(obs_dim=10, total_timesteps=700000, seed=0, reward='v1',
+                stack_mode='ordered', num_frames=1, fix_dones=False)
+    base.update(over)
+    return base
+
+
+def test_resume_accepts_an_identical_config():
+    from src.run_config import check_resume_compat
+    check_resume_compat(_cfg(), _cfg())
+
+
+@pytest.mark.parametrize('key,value', [
+    ('reward', 'v2'), ('stack_mode', 'repeated'), ('num_frames', 4),
+    ('fix_dones', True), ('seed', 1), ('total_timesteps', 307200), ('obs_dim', 11),
+])
+def test_resume_refuses_any_cell_defining_change(key, value):
+    from src.run_config import check_resume_compat
+    with pytest.raises(RuntimeError, match=key):
+        check_resume_compat(_cfg(), _cfg(**{key: value}))
+
+
+def test_resume_refuses_a_pre_revision8_checkpoint():
+    from src.run_config import check_resume_compat
+    legacy = {'obs_dim': 10, 'total_timesteps': 700000, 'seed': 0}
+    with pytest.raises(RuntimeError, match='predates Revision 8'):
+        check_resume_compat(legacy, _cfg())

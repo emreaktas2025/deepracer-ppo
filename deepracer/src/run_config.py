@@ -23,3 +23,42 @@ def select_reward(name: str) -> Callable[[dict], float]:
     else:
         raise ValueError(f'reward must be one of {REWARDS}, got {name!r}')
     return reward_function
+
+
+# Every key that makes one confirmation cell different from another. A
+# resumed session must match its checkpoint on all of them, or it would
+# silently continue as a different cell.
+CELL_CONFIG_KEYS: tuple[str, ...] = (
+    'obs_dim', 'total_timesteps', 'seed', 'reward', 'stack_mode',
+    'num_frames', 'fix_dones',
+)
+_MISSING = object()
+
+
+def done_after_reset(fix_dones: bool) -> float:
+    """
+    The value of `next_done` for the first observation of a new episode.
+
+    The archived run.py overwrote it with 0.0 after env.reset() (finding I3),
+    so GAE bootstrapped the new episode's first value into every terminal
+    transition, flipping the sign of the terminal advantage (-6.0 -> +1.47 on
+    the I3 fixture). Cells C/A/B/D/E/P keep that behaviour for comparability
+    with the archived runs. Cell F (`--fix-dones`) keeps 1.0, the value
+    compute_gae's `1 - dones[t+1]` convention requires.
+    """
+    return 1.0 if fix_dones else 0.0
+
+
+def check_resume_compat(saved: dict, current: dict) -> None:
+    if any(k not in saved for k in CELL_CONFIG_KEYS if k not in ('obs_dim', 'total_timesteps')):
+        raise RuntimeError(
+            '--resume: checkpoint predates Revision 8 (no reward/stack_mode/'
+            'num_frames/fix_dones/seed recorded); refusing to resume it as a '
+            'Revision 8 cell.'
+        )
+    mismatches = [
+        f'{k}: checkpoint={saved.get(k, _MISSING)!r} current={current[k]!r}'
+        for k in CELL_CONFIG_KEYS if saved.get(k, _MISSING) != current[k]
+    ]
+    if mismatches:
+        raise RuntimeError('--resume would change the cell: ' + '; '.join(mismatches))
