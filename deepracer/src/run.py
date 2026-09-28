@@ -13,6 +13,7 @@ import os
 import time
 import yaml
 import signal
+import tempfile
 import torch
 import datetime
 import argparse
@@ -58,6 +59,26 @@ def _recover_sim(old_env, environment_name: str, env_kwargs: dict):
     env = make_environment(environment_name, **env_kwargs)
     obs, info = env.reset()
     return env, obs, info
+
+
+def _atomic_torch_save(obj, path: str) -> None:
+    """torch.save to a same-directory temp file, fsync, then os.replace, so a
+    SIGKILL mid-save (SLURM's grace window expiring) can never leave a
+    truncated checkpoint that the next --resume would fail to load."""
+    fd, tmp_name = tempfile.mkstemp(dir=os.path.dirname(path) or '.',
+                                    prefix=os.path.basename(path) + '.', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            torch.save(obj, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def tensor(x, dtype=torch.float, dev=DEVICE):
@@ -245,7 +266,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
 
     def _save_full_checkpoint():
         os.makedirs(ckpt_dir, exist_ok=True)
-        torch.save({
+        _atomic_torch_save({
             'format': 'full_v1',
             'agent': agent.state_dict(),
             'optimizer': optimizer.state_dict(),
@@ -380,7 +401,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
             if update % args.save_every == 0 or update == num_updates:
                 os.makedirs(ckpt_dir, exist_ok=True)
                 ckpt_path = f'{ckpt_dir}/{agent.name}_step{global_step}.pt'
-                torch.save(agent.state_dict(), ckpt_path)
+                _atomic_torch_save(agent.state_dict(), ckpt_path)
                 logger.info(f'Checkpoint saved → {ckpt_path}')
                 _save_full_checkpoint()
                 if run_dir is not None:

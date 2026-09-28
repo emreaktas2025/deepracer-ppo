@@ -117,3 +117,31 @@ def test_sigusr1_on_the_last_update_still_marks_the_manifest_completed(run_modul
     m2 = json.loads((tmp_path / 'manifest.json').read_text())
     assert m2['completed'] is True
     assert len(m2['sessions']) == 2
+
+
+def test_checkpoints_are_written_atomically(run_module, tmp_path):
+    # I2: torch.save goes to a same-directory temp file, then os.replace
+    import torch
+    run_module.run(dict(SMALL), run_dir=str(tmp_path))
+    ckpts = tmp_path / 'checkpoints'
+    assert not [p.name for p in ckpts.iterdir() if p.suffix == '.tmp']
+    full = torch.load(ckpts / 'ppo_agent_full.pt', weights_only=False)
+    assert full['global_step'] == 32 and full['update'] == 2
+
+
+def test_a_failed_checkpoint_save_keeps_the_previous_file(run_module, tmp_path, monkeypatch):
+    import torch
+    path = tmp_path / 'ppo_agent_full.pt'
+    run_module._atomic_torch_save({'update': 1}, str(path))
+    real_save = torch.save
+
+    def partial_then_die(obj, f):
+        f.write(b'partial')
+        raise OSError('disk full')
+
+    monkeypatch.setattr(run_module.torch, 'save', partial_then_die)
+    with pytest.raises(OSError, match='disk full'):
+        run_module._atomic_torch_save({'update': 2}, str(path))
+    monkeypatch.setattr(run_module.torch, 'save', real_save)
+    assert torch.load(path, weights_only=False) == {'update': 1}
+    assert [p.name for p in tmp_path.iterdir()] == ['ppo_agent_full.pt']
