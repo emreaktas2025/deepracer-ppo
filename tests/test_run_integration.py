@@ -53,13 +53,15 @@ SMALL = dict(num_steps=16, minibatch_size=8, num_epochs=1, total_timesteps=32,
              save_every=1, seed=3, reward='v1', fix_dones=False)
 
 
-def test_run_dir_gets_episodes_manifest_and_checkpoint(run_module, tmp_path):
+def test_run_dir_gets_episodes_manifest_and_checkpoint(run_module, tmp_path, monkeypatch):
+    monkeypatch.delenv('WORLD_NAME', raising=False)
     run_module.run(dict(SMALL), run_dir=str(tmp_path))
     rows = list(csv.DictReader(open(tmp_path / 'episodes.csv')))
     assert len(rows) == 4 and rows[0]['length'] == '7'      # 32 steps / 7-step episodes
     m = json.loads((tmp_path / 'manifest.json').read_text())
     assert m['completed'] is True
     assert m['config']['reward'] == 'v1' and m['config']['seed'] == 3
+    assert m['config']['racing_line_world'] is None      # C1: v2's racing line pinned off
     assert (tmp_path / 'checkpoints' / 'ppo_agent_full.pt').exists()
     assert (tmp_path / 'final_model.pt').exists()
 

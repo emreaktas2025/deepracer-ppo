@@ -85,3 +85,26 @@ def test_resume_refuses_a_pre_revision8_checkpoint():
     legacy = {'obs_dim': 10, 'total_timesteps': 700000, 'seed': 0}
     with pytest.raises(RuntimeError, match='predates Revision 8'):
         check_resume_compat(legacy, _cfg())
+
+
+def _v2_params(progress=10.0):
+    # Every field configs/reward_function.py reads (x/y feed the racing line;
+    # this pose is waypoint 26 of reInvent2019_wide, before an inside_left corner).
+    return dict(progress=progress, steps=20, is_offtrack=False, all_wheels_on_track=True,
+                track_width=1.07, distance_from_center=0.2, speed=0.8, steering_angle=10.0,
+                x=6.49, y=1.10, is_left_of_center=True)
+
+
+def test_v2_without_world_name_scores_the_racing_line_as_the_centerline(monkeypatch):
+    # C1: the archived v2 client never set WORLD_NAME, so the 30% racing-line
+    # term fell back to center_r. pace/run_cell.sh unsets it to reproduce that.
+    import configs.reward_function as v2
+    from src.run_config import select_reward
+    monkeypatch.delenv('WORLD_NAME', raising=False)
+    actual = select_reward('v2')(_v2_params())
+    monkeypatch.setattr(v2, '_racing_line_match', lambda params, center_r: center_r)
+    assert actual == pytest.approx(select_reward('v2')(_v2_params()))
+    # and the term is live: with a racing line the same params score differently
+    monkeypatch.undo()
+    monkeypatch.setenv('WORLD_NAME', 'reInvent2019_wide')
+    assert select_reward('v2')(_v2_params()) != pytest.approx(actual)

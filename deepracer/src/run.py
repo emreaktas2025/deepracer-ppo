@@ -200,6 +200,11 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
             'learning_rate', 'ent_coef', 'gamma', 'gae_lambda', 'clip_coef',
             'num_steps', 'num_epochs', 'minibatch_size', 'vf_coef',
             'max_grad_norm', 'anneal_lr')})
+        # v2's 30% racing-line term reads WORLD_NAME in this process and falls
+        # back to the centerline score when it is unset (C1). Recording it puts
+        # it under the config hash, so a resume under a different value is
+        # refused by start_session. Not a checkpoint/CELL_CONFIG_KEYS field.
+        manifest_config['racing_line_world'] = os.environ.get('WORLD_NAME') or None
         episode_log = EpisodeLog(os.path.join(run_dir, 'episodes.csv'),
                                  resume_from_step=global_step if resume_state is not None else None)
         start_session(os.path.join(run_dir, 'manifest.json'), manifest_config,
