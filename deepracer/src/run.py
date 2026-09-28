@@ -26,7 +26,7 @@ from torch.utils.tensorboard import SummaryWriter
 
 from src.agents import PPOAgent
 from src.ppo_core import PPOConfig, compute_gae, ppo_update
-from src.run_config import check_resume_compat, done_after_reset, select_reward
+from src.run_config import check_resume_compat, done_after_reset, select_reward, session_seed
 from src.run_record import EpisodeLog, check_manifest_hash, record_progress, start_session
 from src.transforms import FrameStack, NUM_FRAMES, STACK_MODE
 from src.utils import device, set_seed, make_environment, lap_time
@@ -150,10 +150,12 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
     )
 
     # Re-seeding the identical seed on every resumed session would replay the
-    # same sampling sequence; offset by the resumed update index so sessions
-    # are deterministic without repeating. Fresh runs are unchanged (offset 0).
+    # same sampling sequence; derive it from the resumed update index so
+    # sessions are deterministic without repeating. Without run_dir this is
+    # the legacy seed + offset; with it, a hash of (seed, offset), so
+    # requeued seeds never share a stream (see session_seed).
     seed_offset = resume_state['update'] if resume_state is not None else 0
-    set_seed(args.seed + seed_offset)
+    set_seed(session_seed(args.seed, seed_offset, run_dir is not None))
 
     env_kwargs = {}
     if args.reward is not None:

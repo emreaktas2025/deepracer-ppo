@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Callable
 
+import numpy as np
+
 REWARDS: tuple[str, ...] = ('v1', 'v2')
 
 
@@ -47,6 +49,20 @@ def done_after_reset(fix_dones: bool) -> float:
     compute_gae's `1 - dones[t+1]` convention requires.
     """
     return 1.0 if fix_dones else 0.0
+
+
+def session_seed(seed: int, update: int, run_dir_mode: bool) -> int:
+    """
+    The RNG seed for a session that starts after `update` completed updates.
+
+    Legacy (no --run-dir): seed + update, unchanged. Under --run-dir, seeds
+    0-4 are requeued at similar updates, and seed s at update u would share
+    seed s+1's stream at update u-1 (finding I4), so the pair is hashed
+    through a SeedSequence instead.
+    """
+    if not run_dir_mode:
+        return seed + update
+    return int(np.random.SeedSequence([int(seed), int(update)]).generate_state(1)[0])
 
 
 def check_resume_compat(saved: dict, current: dict) -> None:

@@ -108,3 +108,18 @@ def test_v2_without_world_name_scores_the_racing_line_as_the_centerline(monkeypa
     monkeypatch.undo()
     monkeypatch.setenv('WORLD_NAME', 'reInvent2019_wide')
     assert select_reward('v2')(_v2_params()) != pytest.approx(actual)
+
+
+def test_session_seeds_of_neighbouring_seeds_do_not_collide_under_run_dir():
+    # I4: seed s at update u and seed s+1 at update u-1 used to share a stream
+    from src.run_config import session_seed
+    assert session_seed(0, 3, True) != session_seed(1, 2, True)
+    assert session_seed(0, 3, True) == session_seed(0, 3, True)
+    assert 0 <= session_seed(4, 17, True) < 2 ** 32
+    streams = {session_seed(s, u, True) for s in range(5) for u in range(50)}
+    assert len(streams) == 250
+
+
+def test_session_seed_without_run_dir_is_the_legacy_offset():
+    from src.run_config import session_seed
+    assert all(session_seed(s, u, False) == s + u for s in range(5) for u in range(10))
