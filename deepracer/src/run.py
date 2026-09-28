@@ -379,20 +379,34 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
                 logger.info(f'Checkpoint saved → {ckpt_path}')
                 _save_full_checkpoint()
                 if run_dir is not None:
+                    # completed means "every update ran" — a stop signal on the
+                    # last update still finished all of them, so it must not
+                    # freeze the manifest at completed=false (pace/run_cell.sh
+                    # would requeue this cell forever).
                     record_progress(os.path.join(run_dir, 'manifest.json'), global_step, sps,
-                                    completed=(update == num_updates and not stop_requested['flag']))
+                                    completed=(update == num_updates))
 
             if stop_requested['flag']:
                 _save_full_checkpoint()
                 if run_dir is not None:
                     record_progress(os.path.join(run_dir, 'manifest.json'), global_step, sps,
-                                    completed=False)
+                                    completed=(update == num_updates))
                 logger.warning(
                     f'Stopped at update={update} global_step={global_step}. '
                     f'Resume with: python -m src.run --experiment '
                     f'{args.experiment_name} --steps {total_timesteps} --resume'
                 )
                 break
+
+        if run_dir is not None and start_update > num_updates:
+            # Resuming a cell whose every update already ran: the for loop
+            # above is a no-op, so record_progress is never called from
+            # inside it. Record completion here instead, or a manifest that
+            # was left at completed=false by an earlier crash (or by a
+            # SIGKILL landing before this fix) would requeue this cell
+            # forever.
+            record_progress(os.path.join(run_dir, 'manifest.json'), global_step, sps=0.0,
+                            completed=True)
 
         # No post-loop full save needed: normal completion saves via the
         # update == num_updates branch, and a requested stop saves in its block.

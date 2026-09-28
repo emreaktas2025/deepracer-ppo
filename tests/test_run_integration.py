@@ -87,3 +87,31 @@ def test_sigusr1_stops_cleanly_with_a_checkpoint(run_module, tmp_path, monkeypat
     assert m['completed'] is False
     assert m['sessions'][-1]['last_step'] == 16             # stopped after update 1
     assert (tmp_path / 'checkpoints' / 'ppo_agent_full.pt').exists()
+
+
+def test_sigusr1_on_the_last_update_still_marks_the_manifest_completed(run_module, tmp_path, monkeypatch):
+    # Regression for: a stop signal landing on the FINAL update recorded
+    # completed=False even though every update ran, and since --resume then
+    # starts past num_updates, the loop body never runs and never fixes it —
+    # pace/run_cell.sh would requeue this cell forever.
+    real_step = FakeDeepRacer.step
+    calls = {'n': 0}
+
+    def step_then_signal(self, action):
+        calls['n'] += 1
+        if calls['n'] == 20:      # SMALL: 2 updates of 16 steps; 20 is in update 2
+            os.kill(os.getpid(), signal.SIGUSR1)
+        return real_step(self, action)
+
+    monkeypatch.setattr(FakeDeepRacer, 'step', step_then_signal)
+    run_module.run(dict(SMALL), run_dir=str(tmp_path))
+    m = json.loads((tmp_path / 'manifest.json').read_text())
+    assert m['completed'] is True
+    assert m['sessions'][-1]['last_step'] == 32
+
+    # A --resume of an already-fully-run cell must be a safe no-op that
+    # keeps completed True, not one that leaves it stuck or crashes.
+    run_module.run(dict(SMALL), resume=True, run_dir=str(tmp_path))
+    m2 = json.loads((tmp_path / 'manifest.json').read_text())
+    assert m2['completed'] is True
+    assert len(m2['sessions']) == 2

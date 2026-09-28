@@ -10,11 +10,13 @@ from __future__ import annotations
 import csv
 import datetime
 import hashlib
+import io
 import json
 import os
 import platform
 import socket
 import subprocess
+import tempfile
 from pathlib import Path
 
 EPISODE_FIELDS: tuple[str, ...] = (
@@ -28,6 +30,28 @@ def config_hash(config: dict) -> str:
     return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write `text` to `path` via a same-directory temp file + os.replace, so a
+    SIGKILL mid-write (e.g. after SLURM's grace window expires) can never leave
+    a truncated manifest.json or episodes.csv behind — the old file stays
+    intact until the new one is fully durable, then the rename is atomic."""
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + '.', suffix='.tmp'
+    )
+    try:
+        with os.fdopen(fd, 'w', newline='') as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 class EpisodeLog:
     def __init__(self, path: str | Path, resume_from_step: int | None):
         self.path = Path(path)
@@ -35,19 +59,31 @@ class EpisodeLog:
         if resume_from_step is None:
             if self.path.exists():
                 raise FileExistsError(f'{self.path} exists; a fresh run needs an empty run dir')
-            kept: list[dict] = []
-        else:
-            kept = []
-            if self.path.exists():
-                with open(self.path, newline='') as f:
-                    kept = [r for r in csv.DictReader(f)
-                            if int(r['global_step']) <= resume_from_step]
-        self._f = open(self.path, 'w', newline='')
-        self._w = csv.DictWriter(self._f, fieldnames=EPISODE_FIELDS)
-        self._w.writeheader()
+            self._f = open(self.path, 'w', newline='')
+            self._w = csv.DictWriter(self._f, fieldnames=EPISODE_FIELDS)
+            self._w.writeheader()
+            self._f.flush()
+            return
+
+        kept: list[dict] = []
+        if self.path.exists():
+            with open(self.path, newline='') as f:
+                kept = [r for r in csv.DictReader(f)
+                        if int(r['global_step']) <= resume_from_step]
+
+        # Rebuild the truncated log in memory and swap it in atomically,
+        # instead of truncating episodes.csv in place: a crash between the
+        # truncate and the rewrite would otherwise lose every episode from a
+        # prior session, not just the ones after the checkpoint.
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=EPISODE_FIELDS)
+        writer.writeheader()
         for r in kept:
-            self._w.writerow(r)
-        self._f.flush()
+            writer.writerow(r)
+        _atomic_write_text(self.path, buf.getvalue())
+
+        self._f = open(self.path, 'a', newline='')
+        self._w = csv.DictWriter(self._f, fieldnames=EPISODE_FIELDS)
 
     def append(self, **row) -> None:
         self._w.writerow({k: row[k] for k in EPISODE_FIELDS})
@@ -90,7 +126,7 @@ def start_session(path: str | Path, config: dict, start_step: int) -> None:
         'slurm_job': os.environ.get('SLURM_JOB_ID'),
         'started_at': datetime.datetime.now().isoformat(timespec='seconds'),
     })
-    path.write_text(json.dumps(data, indent=2))
+    _atomic_write_text(path, json.dumps(data, indent=2))
 
 
 def record_progress(path: str | Path, global_step: int, sps: float, completed: bool = False) -> None:
@@ -98,4 +134,4 @@ def record_progress(path: str | Path, global_step: int, sps: float, completed: b
     data = json.loads(path.read_text())
     data['sessions'][-1].update(last_step=global_step, sps=sps)
     data['completed'] = bool(completed)
-    path.write_text(json.dumps(data, indent=2))
+    _atomic_write_text(path, json.dumps(data, indent=2))

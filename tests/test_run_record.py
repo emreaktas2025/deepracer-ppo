@@ -70,3 +70,35 @@ def test_manifest_refuses_a_different_config(tmp_path):
     start_session(m, {'reward': 'v1'}, start_step=0)
     with pytest.raises(RuntimeError, match='config_hash'):
         start_session(m, {'reward': 'v2'}, start_step=512)
+
+
+def test_manifest_writes_leave_no_tmp_file_behind(tmp_path):
+    # manifest.json must be replaced atomically (temp file + os.replace), so
+    # a SIGKILL mid-write can never truncate it — and never leaves a stray
+    # temp file lying around either.
+    m = tmp_path / 'manifest.json'
+    cfg = {'reward': 'v1', 'seed': 0}
+    start_session(m, cfg, start_step=0)
+    record_progress(m, global_step=512, sps=20.0)
+    record_progress(m, global_step=1024, sps=21.0, completed=True)
+    assert list(tmp_path.glob('*.tmp*')) == []
+    assert json.loads(m.read_text())['completed'] is True
+
+
+def test_episode_log_resume_leaves_no_tmp_file_and_appends_correctly(tmp_path):
+    # The resume path rebuilds episodes.csv out-of-place and swaps it in with
+    # os.replace, rather than truncating it in place, so a crash mid-rewrite
+    # can never lose a prior session's episodes.
+    p = tmp_path / 'episodes.csv'
+    log = EpisodeLog(p, resume_from_step=None)
+    for s in (10, 20, 30):
+        log.append(**_row(s))
+    log.close()
+
+    log = EpisodeLog(p, resume_from_step=20)
+    assert list(tmp_path.glob('*.tmp*')) == []      # clean immediately after the swap
+    log.append(**_row(25))
+    log.close()
+
+    assert list(tmp_path.glob('*.tmp*')) == []
+    assert [int(r['global_step']) for r in _rows(p)] == [10, 20, 25]
