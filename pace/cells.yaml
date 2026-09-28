@@ -1,0 +1,13 @@
+# Revision 8 spec §6. Order matters: SLURM runs low indices first, so the two
+# gates (C, P) resolve before the comparison cells finish.
+budget: 700000
+world: reInvent2019_wide
+seeds: [0, 1, 2, 3, 4]
+cells:
+  C: {reward: v1, num_frames: 1, stack_mode: ordered,  fix_dones: false}
+  P: {reward: v2, num_frames: 4, stack_mode: ordered,  fix_dones: false}
+  A: {reward: v1, num_frames: 4, stack_mode: ordered,  fix_dones: false}
+  D: {reward: v1, num_frames: 2, stack_mode: ordered,  fix_dones: false}
+  E: {reward: v1, num_frames: 4, stack_mode: repeated, fix_dones: false}
+  B: {reward: v2, num_frames: 1, stack_mode: ordered,  fix_dones: false}
+  F: {reward: v1, num_frames: 1, stack_mode: ordered,  fix_dones: true}
