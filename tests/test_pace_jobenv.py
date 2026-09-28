@@ -31,3 +31,21 @@ def test_instance_names_are_unique_and_apptainer_safe():
 
 def test_non_slurm_key_falls_back_to_the_process():
     assert jobenv.job_key({}).startswith('local')
+
+
+def test_every_probed_port_is_below_the_linux_ephemeral_range():
+    # 32768+ is where the kernel hands out client ports (net.ipv4.ip_local_port_range)
+    probed = []
+
+    def record_busy(p):
+        probed.append(p)
+        return False
+
+    top_slot = str(jobenv.SLOTS - 1)                  # job id whose slot is the last one
+    for environ in (_array_env(34, job=top_slot), {'SLURM_JOB_ID': top_slot}):
+        try:
+            jobenv.allocate_ports(environ, is_free=record_busy)
+        except RuntimeError:
+            pass
+    assert min(probed) >= jobenv.BASE > 1024
+    assert max(probed) < 32768

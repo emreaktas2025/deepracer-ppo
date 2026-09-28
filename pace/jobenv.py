@@ -18,7 +18,12 @@ import socket
 import sys
 from typing import Callable, Mapping
 
-BASE, SLOTS, SLOT_WIDTH, SPAN = 20000, 300, 128, 3   # 20000 + 300*128 < 60000
+# Every port stays below 32768, where Linux's ephemeral range (the kernel's
+# client ports) begins: the highest probe is
+# BASE + (SLOTS-1)*SLOT_WIDTH + 120 + 2997 + 2 = 32191. A slot holds the 35
+# array tasks (offsets 0..104) and the non-array triple at +120.
+BASE, SLOTS, SLOT_WIDTH, SPAN = 10000, 150, 128, 3
+PROBE_RANGE = 3000
 
 
 def job_key(environ: Mapping[str, str]) -> str:
@@ -46,7 +51,7 @@ def allocate_ports(environ: Mapping[str, str],
     else:
         seed = int(environ.get('SLURM_JOB_ID', os.getpid()))
         start = BASE + (seed % SLOTS) * SLOT_WIDTH + 120      # clear of array offsets 0..119
-    for offset in range(0, 3000, SPAN):
+    for offset in range(0, PROBE_RANGE, SPAN):
         triple = tuple(start + offset + i for i in range(SPAN))
         if all(is_free(p) for p in triple):
             return triple
