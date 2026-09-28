@@ -37,7 +37,7 @@ def test_apptainer_start_uses_the_job_identity_and_skips_the_build(tmp_path):
     assert 'pull' not in calls and 'build' not in calls
     run = [l for l in calls.splitlines() if l.startswith('instance run')][0]
     assert 'deepracer_4412007_3' in run and str(sif) in run
-    assert f'--bind {cfg}:/configs' in run
+    assert f'--bind {cfg}:/configs:ro' in run          # read-only, as under Docker (spec §7.2)
     assert 'GYM_PORT=20009' in run and 'localhost:20010' in run and 'localhost:20011' in run
     assert '--cpus=4' in run and '--memory=8g' in run
 
