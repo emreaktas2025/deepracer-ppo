@@ -20,8 +20,27 @@ TIME_TRIAL = {'NUMBER_OF_BOT_CARS': '0', 'NUMBER_OF_OBSTACLES': '0',
               'IS_OBSTACLE_BOT_CAR': 'false'}
 
 
+def _is_ancestor(ancestor: Path, path: Path) -> bool:
+    """Check if ancestor is an ancestor of path."""
+    try:
+        path.relative_to(ancestor)
+        return True
+    except ValueError:
+        return False
+
+
 def prepare_configs(src: Path, dest: Path, world: str) -> Path:
-    dest = Path(dest)
+    src = src.resolve()
+    dest = dest.resolve()
+
+    # Guard against dangerous deletions
+    if dest == src:
+        raise ValueError(f"dest must not equal src: {dest}")
+    if dest == REPO or _is_ancestor(REPO, dest):
+        raise ValueError(f"dest must not be inside the repository: dest={dest}, repo={REPO}")
+    if _is_ancestor(dest, src):
+        raise ValueError(f"dest must not be an ancestor of src: dest={dest}, src={src}")
+
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns('__pycache__', '.*'))

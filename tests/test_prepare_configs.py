@@ -33,3 +33,38 @@ def test_prepare_is_idempotent_on_resume(tmp_path):
     a = prep.prepare_configs(ROOT / 'deepracer/configs', tmp_path / 'cfg', 'reInvent2019_wide')
     b = prep.prepare_configs(ROOT / 'deepracer/configs', tmp_path / 'cfg', 'reInvent2019_wide')
     assert a == b
+
+
+def test_guard_against_dest_equal_to_source():
+    # Must not allow dest == src to prevent rmtree of source
+    src = ROOT / 'deepracer/configs'
+    try:
+        prep.prepare_configs(src, src, 'reInvent2019_wide')
+        assert False, "Should have raised ValueError"
+    except ValueError as e:
+        assert "must not equal src" in str(e)
+    # Verify source still exists after the guard prevented deletion
+    assert src.exists()
+
+
+def test_guard_against_dest_equal_to_repo_root():
+    # Must not allow dest == REPO to prevent rmtree of repository
+    try:
+        prep.prepare_configs(ROOT / 'deepracer/configs', ROOT, 'reInvent2019_wide')
+        assert False, "Should have raised ValueError"
+    except ValueError as e:
+        assert "inside the repository" in str(e) or "ancestor" in str(e)
+    # Verify repo still exists after the guard prevented deletion
+    assert ROOT.exists()
+
+
+def test_guard_against_dest_inside_repo():
+    # Must not allow dest inside the repository to prevent accidental repo deletion
+    dest_inside_repo = ROOT / 'deepracer' / 'some_new_dir'
+    try:
+        prep.prepare_configs(ROOT / 'deepracer/configs', dest_inside_repo, 'reInvent2019_wide')
+        assert False, "Should have raised ValueError"
+    except ValueError as e:
+        assert "inside the repository" in str(e)
+    # Verify the repo still exists (we never tried to delete anything)
+    assert ROOT.exists()
