@@ -2,6 +2,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1] / 'deepracer'
 
 
@@ -48,7 +50,10 @@ def test_apptainer_start_flags_off_still_rebuilds_even_if_a_default_sif_exists(t
     # original (always rebuild) behaviour when no DR_* variable is set.
     log = _stub(tmp_path, 'apptainer')
     default_sif = ROOT / 'deepracer.sif'
-    assert not default_sif.exists()
+    if default_sif.exists():
+        # A real image already sits at the default path (e.g. built by
+        # pace/build_sif.sh). Never touch, overwrite, or delete it.
+        pytest.skip(f'{default_sif} already exists; refusing to touch a real image')
     default_sif.write_text('stale')
     try:
         env = _env(tmp_path)
@@ -57,8 +62,12 @@ def test_apptainer_start_flags_off_still_rebuilds_even_if_a_default_sif_exists(t
         calls = log.read_text()
         assert 'pull' in calls and 'build' in calls
     finally:
+        # Only remove the file this test created. The stub apptainer never
+        # creates deepracer_base.sif, so there is nothing else to clean up
+        # here; on a real cluster run, deepracer_base.sif is the multi-GB
+        # base image pace/build_sif.sh pulls, and this test must never touch
+        # it.
         default_sif.unlink(missing_ok=True)
-        (ROOT / 'deepracer_base.sif').unlink(missing_ok=True)
 
 
 def test_apptainer_stop_targets_the_job_instance(tmp_path):
