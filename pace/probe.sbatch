@@ -6,7 +6,7 @@
 #SBATCH --output=logs/rev8-probe-%j.out
 # Revision 8 probe: 2,048 steps of cell C (throughput, from manifest.json's
 # session sps) and the geometry probe. Must run before 2026-10-05.
-#   PY=... DR_SIF=... sbatch --export=ALL pace/probe.sbatch
+#   PY=... DR_SIF=... bash pace/submit_probe.sh   (creates logs/, then sbatch)
 set -euo pipefail
 ROOT="${DR_RUN_ROOT:-$HOME/scratch/deepracer-rev8}"
 STEPS=2048 RUN_TAG=probe bash pace/run_cell.sh 0

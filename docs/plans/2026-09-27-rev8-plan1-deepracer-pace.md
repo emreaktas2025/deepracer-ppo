@@ -2007,10 +2007,10 @@ Run these in an ICE login session, in the repo clone:
 conda env create -f deepracer/environment.yaml && conda activate deepracer && pip install -e deepracer/packages
 export PY=$(which python) DR_SIF=$HOME/scratch/deepracer.sif
 bash pace/build_sif.sh
-sbatch --export=ALL pace/probe.sbatch
+bash pace/submit_probe.sh
 ```
 
-The probe's log (`logs/rev8-probe-<job>.out`) gives steps/s and the CPU model. The walltime for `pace/submit.sh` comes from those numbers. **Do not submit the array yet.** It waits for the `prereg-v8` freeze (Plan 4).
+`pace/submit_probe.sh` creates the repo-root `logs/` that `probe.sbatch`'s `--output` needs (a fresh clone has none, and SLURM fails before the script runs without it), checks that `DR_SIF` exists, then submits. The probe's log (`logs/rev8-probe-<job>.out`) gives steps/s and the CPU model. The walltime for `pace/submit.sh` comes from those numbers. **Do not submit the array yet.** It waits for the `prereg-v8` freeze (Plan 4).
 
 - [ ] **Step 6: Final check**
 
