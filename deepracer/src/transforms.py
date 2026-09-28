@@ -10,6 +10,7 @@ from deepracer_gym.envs.utils import (
     STEREO_CAMERA_SHAPE,
     FRONT_FACING_CAMERA_SHAPE
 )
+from src.framestack import StackBuffer
 
 # pre-processing parameters
 LIDAR_RANGE_MAX: float=1.00
@@ -32,6 +33,10 @@ CAMERA_LATENT_DIMENSION: int=96
 # dims) — not four copies of the same frame. Set it before any src.* import.
 NUM_FRAMES: int=int(os.environ.get('DR_NUM_FRAMES', '4'))
 assert NUM_FRAMES >= 1, f'DR_NUM_FRAMES must be >= 1, got {NUM_FRAMES}'
+
+# Revision 8: 'ordered' (default, the archived behaviour) or 'repeated' (the
+# capacity control of cell E). Read at import time, like DR_NUM_FRAMES.
+STACK_MODE: str = os.environ.get('DR_STACK_MODE', 'ordered')
 
 # flattened observation shapes (per-frame, raw from sim)
 LIDAR_FLATTEN_SHAPE: int=prod(LIDAR_SHAPE)
@@ -271,21 +276,27 @@ class UnflattenObservation(nn.Module):
 
 class FrameStack:
     '''
-    Maintain a rolling window of the last NUM_FRAMES per-frame raw observations
-    coming out of the deepracer-gym environment, and produce a stacked flat
-    observation in the layout consumed by UnflattenObservation.
+    Rolling window of the last `num_frames` raw per-frame observations from
+    deepracer_gym, emitted in the stacked flat layout UnflattenObservation
+    consumes (LIDAR-first, then each eye, oldest frame first within each).
 
-    Per-frame raw obs (numpy) layout from deepracer_gym is
-        [ LiDAR (64,) | stereo (2, 120, 160) ]
-    flattened. We unflatten on each step, push (lidar, left, right) onto the
-    deque, and on output build the stacked flat vector.
+    Built on three StackBuffers (lidar, left eye, right eye) so DeepRacer and
+    the testbed share one stacking implementation. `mode='repeated'` is cell
+    E's capacity control. 'shuffled' is refused: three independent buffers
+    would permute the lidar and the two eyes differently.
     '''
-    def __init__(self, num_frames: int = NUM_FRAMES):
+    def __init__(self, num_frames: int = NUM_FRAMES, mode: str = STACK_MODE):
+        if mode not in ('ordered', 'repeated'):
+            raise ValueError(f"FrameStack mode must be 'ordered' or 'repeated', got {mode!r}")
         self.num_frames = num_frames
-        self._frames: deque = deque(maxlen=num_frames)
+        self.mode = mode
         self._H = STEREO_CAMERA_SHAPE[1]
         self._W = STEREO_CAMERA_SHAPE[2]
         self._per_frame_dim = LIDAR_FLATTEN_SHAPE + STEREO_FLATTEN_CAMERA_SHAPE
+        eye_dim = self._H * self._W
+        self._lidar = StackBuffer(LIDAR_FLATTEN_SHAPE, num_frames, mode=mode)
+        self._left = StackBuffer(eye_dim, num_frames, mode=mode)
+        self._right = StackBuffer(eye_dim, num_frames, mode=mode)
 
     def _split(self, flat_obs: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         flat = np.asarray(flat_obs).reshape(-1)
@@ -297,32 +308,25 @@ class FrameStack:
         lidar = flat[:LIDAR_FLATTEN_SHAPE]
         cameras = flat[LIDAR_FLATTEN_SHAPE:].reshape(STEREO_CAMERA_SHAPE)
         # cameras[0] = left, cameras[1] = right (per deepracer_gym convention)
-        left = cameras[0]
-        right = cameras[1]
-        return lidar, left, right
+        return lidar, cameras[0], cameras[1]
 
     def reset(self, flat_obs: np.ndarray) -> np.ndarray:
         '''Initialise the window by repeating the initial observation.'''
-        self._frames.clear()
         lidar, left, right = self._split(flat_obs)
-        for _ in range(self.num_frames):
-            self._frames.append((lidar, left, right))
-        return self._stacked_flat()
+        return np.concatenate((
+            self._lidar.reset(lidar.ravel()),
+            self._left.reset(left.ravel()),
+            self._right.reset(right.ravel()),
+        )).astype(np.float32)
 
     def step(self, flat_obs: np.ndarray) -> np.ndarray:
-        '''Push the new obs into the rolling window and return the stacked flat
-        vector.'''
+        '''Push the new obs into the window and return the stacked flat vector.'''
         lidar, left, right = self._split(flat_obs)
-        self._frames.append((lidar, left, right))
-        return self._stacked_flat()
-
-    def _stacked_flat(self) -> np.ndarray:
-        # frames is a length-num_frames deque, oldest first.
-        lidars = np.concatenate([f[0].ravel() for f in self._frames])
-        lefts = np.concatenate([f[1].ravel() for f in self._frames])
-        rights = np.concatenate([f[2].ravel() for f in self._frames])
-        out = np.concatenate((lidars, lefts, rights)).astype(np.float32)
-        return out
+        return np.concatenate((
+            self._lidar.step(lidar.ravel()),
+            self._left.step(left.ravel()),
+            self._right.step(right.ravel()),
+        )).astype(np.float32)
 
     @property
     def stacked_dim(self) -> int:
