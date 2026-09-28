@@ -192,3 +192,38 @@ def test_a_retry_as_a_different_cell_is_refused_before_touching_the_run_dir(
         run_module.run(dict(SMALL, reward='v2'), run_dir=str(tmp_path))
     assert (tmp_path / 'episodes.csv').exists()
     assert not list(tmp_path.glob('episodes.csv.aborted-*'))
+
+
+def test_stop_then_resume_gives_the_same_episode_count_as_one_uninterrupted_run(
+        run_module, tmp_path, monkeypatch):
+    # The requeue cycle end to end: SIGUSR1 mid-run, then --resume to completion.
+    cfg = dict(SMALL, total_timesteps=160)              # 10 updates of 16 steps
+    straight = tmp_path / 'straight'
+    run_module.run(dict(cfg), run_dir=str(straight))
+    expected = len(list(csv.DictReader(open(straight / 'episodes.csv'))))
+    assert expected == 160 // 7
+
+    real_step = FakeDeepRacer.step
+    calls = {'n': 0}
+
+    def step_then_signal(self, action):
+        calls['n'] += 1
+        if calls['n'] == 3:
+            os.kill(os.getpid(), signal.SIGUSR1)
+        return real_step(self, action)
+
+    split = tmp_path / 'split'
+    monkeypatch.setattr(FakeDeepRacer, 'step', step_then_signal)
+    run_module.run(dict(cfg), run_dir=str(split))
+    assert json.loads((split / 'manifest.json').read_text())['completed'] is False
+    monkeypatch.setattr(FakeDeepRacer, 'step', real_step)
+    run_module.run(dict(cfg), resume=True, run_dir=str(split))
+
+    rows = list(csv.DictReader(open(split / 'episodes.csv')))
+    steps = [int(r['global_step']) for r in rows]
+    assert all(a < b for a, b in zip(steps, steps[1:]))          # strictly increasing
+    assert len({tuple(r.values()) for r in rows}) == len(rows)    # no duplicate rows
+    assert len(rows) == expected
+    m = json.loads((split / 'manifest.json').read_text())
+    assert m['completed'] is True and len(m['sessions']) == 2
+    assert [s['start_step'] for s in m['sessions']] == [0, 16]
