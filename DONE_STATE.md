@@ -1,12 +1,13 @@
 # DONE_STATE — DeepRacer PPO
 
-> **Done-state version:** 3 · **Last synchronized:** 2026-09-09
-> **Plan of record:** `docs/specs/2026-09-08-observability-plateau-study-design.md` (external, read-only).
-> Supersedes the 2026-08-29 ablation design, whose cells and pre-declared criteria it absorbs.
+> **Done-state version:** 4 · **Last synchronized:** 2026-09-27
+> **Plan of record:** `docs/specs/2026-09-27-observability-study-rev8-design.md` (external, read-only),
+> with its phase plan `docs/plans/2026-09-27-rev8-plan1-deepracer-pace.md` (DeepRacer tier; plans 2-4 not yet written).
+> Supersedes Revisions 1-7 (`docs/specs/2026-09-08-observability-plateau-study-design.md`, kept as the record).
 > `README.md` carries the completed Part I/II results and the reward correction.
 
 <!-- done-state-sync
-docs/specs/2026-09-08-observability-plateau-study-design.md 404d750bc2cab883
+docs/specs/2026-09-27-observability-study-rev8-design.md 7e92e2f28dfdaacb
 -->
 
 **Evidence tags.** `[observed]` = measured in this repository, source named. `[expected]` =
@@ -33,7 +34,12 @@ thing:
 The DeepRacer plateau is the case study. The substantive answer underneath it is that the
 plateau was a **partial-observability failure** — the agent chose among discrete speed tiers
 while structurally unable to observe its own speed — and that the reward rewrite credited
-with the recovery was largely incidental `[hypothesis]`.
+with the recovery was largely incidental `[hypothesis]`. Three rival explanations are tested
+against it on equal footing: the reward, network capacity, and a sign-flipping `dones` bug in
+the DeepRacer training loop (§8).
+
+The artifact is produced first and the paper second: the plan of record covers producing every
+result, and writing the preprint begins only once all results exist.
 
 The project began as an earlier DeepRacer project. The original project results are now **background**, not
 evidence (§12).
@@ -63,33 +69,45 @@ right.*
 ## 3. Final system architecture
 
 ```
-  ══════════ TIER 1 · TESTBED  (fast, controlled, ~10^4 SPS) ══════════
-   Minimal racing MDP that manufactures the pathology on purpose. Fourth-
-   generation configuration `[observed]` (`testbed/env.py::TestbedConfig`,
-   spec §0 Revisions 2/3/6): inertia=0.96, length=400, first_corner_at=100,
-   max_episode_steps=400 — each value corrects a validity failure the
-   previous generation's designer reasoned about but did not measure (§13).
-     v[t+1] = clip(v[t] + a(action))        ← inertia makes velocity HIDDEN STATE
-     obs    = rays to track boundary        ← geometry only: position, never speed
-     term   = speed > curvature limit       ← corners survivable only if you slowed early
-     cap    = max_episode_steps truncates   ← without it, dawdling was the optimum (§13)
-     switches: velocity-in-obs · frame depth k · inertia · corner distance · step cap
-     gate   : §5.0 instrument validity — a hand-written blind policy AND a
-              blind policy TRAINED to convergence must both crash at a
-              non-zero rate before any cell counts as evidence
-     endpoint: FINISH RATE (testbed tier's own primary endpoint — mean
-               episodic length inverted meaning once episodes truncate, §12)
+  ═══════ SHARED PROTOCOL  (protocol/, results/) ═══════
+   protocol.yaml   every cell, seed, budget, endpoint, threshold, prediction;
+                   a config hash per cell · frozen and tagged `prereg-v8`
+                   after the gates pass and before any outcome run
+   deviations.yaml every post-freeze change: date, reason, outcome data seen?
+   analysis gate   refuses any run whose config hash ≠ protocol.yaml
+   revision audit  results/revision_audit.csv — one row per revision 1-8
                                   │
-                                  │  same PPO implementation
-                                  ▼
-  ══════════ TIER 2 · DEEPRACER  (slow, realistic, ~5-50 SPS) ══════════
+  ═══════ TIER 1 · TESTBED  (local, CPU, fast) ═══════
+   Minimal racing MDP, Revision 8 configuration (all switches on
+   TestbedConfig; defaults reproduce Revisions 1-7 for the audit):
+     v[t+1] = inertia·v + (1−inertia)·a + N(0, σ)  ← speed noise: blind speed spreads
+     obs    = rays + sin/cos(2π·x/4)               ← texture: 2 ordered frames = speed,
+                                                     1 frame = nothing
+     track  = random per episode, limits U[0.55,1.15] m/s — no timing to memorise
+     reward = 'delta' (progress this step); crash terminates
+     cap    = 400 steps as a TIMEOUT, bootstrapped through (Pardo et al. 2018)
+     stack  = ordered | shuffled | REPEATED (capacity control)
+     endpoint: NORMALIZED DISTANCE = distance ÷ full-information optimum
+   §4.2 CEILING GATE (no training): exact DP optimum over (position, speed) on
+        200 tracks; CEM best-found ceiling per observation class; speed-decoding
+        R². Pass G1-G5 on a declared 12-point config search, or BLOCKED.
+   §4.3 LEARNABILITY GATE: sighted k=1 PPO at {1M, 2M, 4M} → production budget
+   grid T2-T5, seeds from a power analysis (10-20)
+                                  │   same PPO core
+  ═══════ TIER 2 · BENCHMARKS  (local, gymnasium) ═══════
+   CartPole-v1 · Acrobot-v1 · LunarLander-v3 with velocities removed
+   arms: full · k=1 · k=2 · k=4 ordered · k=4 repeated · k=4 shuffled · GRU
+   rl-baselines3-zoo PPO settings · full-obs gate within 10% of zoo · 10 seeds
+                                  │   same PPO core
+  ═══════ TIER 3 · DEEPRACER  (PACE ICE, slow, realistic) ═══════
   ┌─────────────── SIMULATOR (Apptainer, PACE ICE, ZMQ) ──────────────┐
-  │  AWS DeepRacer sim · linux/amd64 · native x86, no emulation       │
+  │  AWS DeepRacer sim · linux/amd64 · native x86 · forced time trial │
   └───────────────┬───────────────────────────────────────────────────┘
                   │  env.step / env.reset wrapped in retry + restart
                   ▼
-  OBSERVATION  k stacked frames × [ stereo 2×120×160 grayscale | LIDAR 64 beams ]
+  OBSERVATION  k frames × [ stereo 2×120×160 grayscale | LIDAR 64 beams ]
                k=4 → 153,856 elements · k=2 → 76,928 · k=1 → 38,464
+               DR_STACK_MODE = ordered | repeated (src/framestack.StackBuffer)
                   │
                   ▼
   ┌─────────────────── EncodeObservation (asymmetric by design) ───────┐
@@ -101,124 +119,155 @@ right.*
   └──────────────────┬──────────────────────────┬──────────────────────┘
                      ▼                          ▼
                 ACTOR (15 logits)          CRITIC (value)
+   per-run flags: --reward v1|v2 · --seed · --fix-dones · --run-dir
+   raw records:   episodes.csv (resume-safe) · manifest.json (SHA, config hash)
 
-  ══════════ SHARED PPO CORE (one implementation, both tiers) ══════════
-   lr 1e-4 annealed · γ 0.99 · λ 0.95 · clip 0.2 · 512-step rollouts
-   4 epochs · minibatch 128 · grad-norm 0.5 · checkpoint every 5 updates
+  ═══════ SHARED PPO CORE (one implementation, every tier) ═══════
+   lr 1e-4 annealed · ent 0.015 · γ 0.99 · λ 0.95 · clip 0.2 · 512-step
+   rollouts · 4 epochs · minibatch 128 · grad-norm 0.5 · ckpt every 5 updates
                      │
-                     ▼
-  ══════════ EXECUTION · PACE ICE ══════════
-   SLURM array: index → (cell, seed) · job-unique sim port · requeue on
-   walltime, resuming full state (agent, optimizer, counters, LR anneal)
+  ═══════ EXECUTION · PACE ICE (pace/) ═══════
+   SLURM array over a committed 35-run manifest: index → (cell, seed)
+   per-job ports + Apptainer instance from SLURM_JOB_ID / ARRAY_TASK_ID
+   per-job configs copy · CPU-only · --requeue · SIGUSR1 before walltime →
+   full-state checkpoint; resume guard refuses a changed cell
+   throughput + geometry probe on ICE before the 2026-10-05 maintenance
                      │
-                     ▼
-  ══════════ ANALYSIS ══════════
+  ═══════ ANALYSIS ═══════
    Phase 0  reward-behaviour ranking, NO SIMULATOR, <1s   → refuted the report
    Phase 1  plateau telemetry                             → ruled out budget + hypers
-   Phase 2  testbed grid T1–T5, 10 seeds                  → completed (170 runs, 2M
-            steps each); void as evidence about H_obs — crash_rate 0.00-0.01 in every
-            cell (§12); rerun on the corrected 4th-generation instrument outstanding
-   Phase 3  DeepRacer cells C/A/B/D/E, 5 seeds            → pre-registered confirmation
+   python -m analysis.all  → every table, CSV and figure in results/ from raw
+            run files; IQM + stratified bootstrap CIs; Holm families;
+            each prediction marked confirmed / refuted / not testable
                      │
                      ▼
-   IQM + stratified bootstrap CIs → figures → preprint
+   preprint (written after all results exist)
 ```
 
-The two-tier structure is the design's central decision. DeepRacer gives roughly five runs a
+The three-tier structure is the design's central decision. DeepRacer gives roughly five runs a
 week; searching for a mechanism there is unaffordable, and any result would rest on seed
 counts too small to support a causal claim. The testbed inverts the economics: the mechanism
-is established where 10 seeds per cell cost minutes, and DeepRacer becomes the place where
-**pre-registered predictions are confirmed**, not the place where hypotheses are discovered.
+is established under an instrument whose *ceilings* are computed before anything trains. The
+benchmarks answer the objection that the testbed was built to give its own answer — standard
+environments nobody here designed must show the same stacking and capacity signatures. And
+DeepRacer becomes the place where **pre-registered predictions are confirmed**, not where
+hypotheses are discovered.
 
 ## 4. Technical inventory
 
 | Layer | Choice | Why |
 |---|---|---|
-| RL algorithm | PPO with GAE, one implementation shared by both tiers | on-policy, stable; a second algorithm in the testbed would confound every cross-tier comparison |
+| RL algorithm | PPO with GAE, one implementation shared by every tier | on-policy, stable; a second algorithm anywhere would confound every cross-tier comparison |
 | Framework | PyTorch | |
 | Encoder | custom asymmetric CNN (`transforms.py`) | cameras carry texture, LIDAR carries geometry; one MLP learning that split from data wastes capacity |
-| Testbed | custom gymnasium environment | velocity observability, inertia, frame depth, corner distance and the episode step cap must be switches, not code paths |
+| Testbed | custom gymnasium environment, every Revision 8 behaviour a `TestbedConfig` switch | voided configurations must stay runnable for the revision audit |
+| Ceiling computation | exact dynamic programming over (position, speed), speed at ≤ 0.005 m/s; cross-entropy method over small MLP policies per observation class | the gate must cover the policy class, not hand-picked policies (§13) |
+| Benchmarks | gymnasium CartPole-v1, Acrobot-v1, LunarLander-v3, velocities masked; rl-baselines3-zoo PPO hyperparameters | published, externally tuned settings; the full-observation arm is a positive control |
 | Simulator | AWS DeepRacer sim, Apptainer, ZMQ transport | Intel-only image; runs natively on PACE |
-| Compute | PACE ICE (GT instructional cluster) | free, native x86, seeds run in parallel |
-| Scheduling | SLURM job arrays with requeue-on-walltime | ICE walltime is shorter than a full cell |
-| Config | `configs/hyper_params.yaml`, per-race-type reward modules, `DR_NUM_FRAMES` | |
+| Compute | PACE ICE (GT instructional cluster) for DeepRacer; local CPU for testbed and benchmarks | free, native x86, seeds run in parallel |
+| Scheduling | SLURM job arrays over a committed manifest, requeue plus SIGUSR1 checkpoint | ICE walltime is shorter than a 700K-step cell |
+| Config | per-run CLI flags and `DR_*` environment variables; `configs/hyper_params.yaml`; `reward_function_v1.py` / `reward_function.py` selected per process | concurrent jobs on one node must never share a mutable file |
+| Protocol | `protocol/protocol.yaml`, `deviations.yaml`, `revision_classification.yaml`, git tag `prereg-v8` | predictions and budgets fixed in machine-readable form before any outcome run |
 | Racing lines | precomputed apex/inside/outside waypoint labels | `scripts/compute_racing_lines.py` |
-| Statistics | IQM + stratified bootstrap CIs, permutation test for interaction | few-seed RL comparisons; Agarwal et al., NeurIPS 2021 |
-| Logging | TensorBoard run dirs; per-session SPS recorded | |
-| Analysis | `analysis/phase{0,1,2,3}_*.py`, pure Python | |
+| Statistics | IQM + stratified bootstrap 95% CIs, Holm-corrected families, equivalence margins, power analyses | few-seed RL comparisons; Agarwal et al., NeurIPS 2021 |
+| Logging | `episodes.csv` + `manifest.json` per run (analysis reads only these); TensorBoard for inspection | |
+| Analysis | `python -m analysis.all`, pure Python | no number reaches `results/` by hand |
 
 ## 5. Repository and code organization
 
 ```
 deepracer/
   src/ppo_core.py      PPO loop, GAE, checkpointing — environment-agnostic, shared
-  src/run.py           DeepRacer entry: ZMQ crash recovery, full-state resume
+  src/run.py           DeepRacer entry: ZMQ crash recovery, full-state resume,
+                       --reward/--seed/--fix-dones/--run-dir, SIGUSR1 checkpoint-and-stop
+  src/run_config.py    reward selection, dones-after-reset rule, resume-compatibility
+                       check — no simulator or torch imports, unit-testable
+  src/run_record.py    episodes.csv (truncated to the checkpoint on resume),
+                       manifest.json, config_hash
+  src/framestack.py    StackBuffer: ordered | shuffled | repeated
+  src/transforms.py    EncodeObservation; FrameStack built on StackBuffer (DR_STACK_MODE)
   src/agents.py        PPOAgent — actor/critic over the shared encoder
-  src/transforms.py    EncodeObservation, frame stacking (DR_NUM_FRAMES-driven),
-                       ordered and shuffled stacking through one wrapper
   src/utils.py         env construction, seeding, eval, demo recording
-  testbed/             minimal racing MDP: geometry generator, inertia dynamics,
-                       observability/frame-depth/corner-distance/step-cap
-                       configuration, plus:
-                         sweep.py               T1-T5 grid runner (spec §5.1),
-                                                 resumable per (cell_id, seed) —
-                                                 a run whose result file already
-                                                 exists is skipped, not retrained
-                         reference_policies.py  hand-written blind policy for
-                                                 the §5.0 validity gate's
-                                                 necessary-but-insufficient check
-                         recurrent_policy.py    GRU policy, T3's third route to
-                                                 recovering velocity
-  configs/             reward_function.py (TT v2) · _oa.py · _h2b.py ·
-                       racing_lines/ · hyper_params.yaml
-  slurm/               array submission, index → (cell, seed), requeue wrapper
+  testbed/             minimal racing MDP: track generator (fixed or random), inertia
+                       and speed-noise dynamics, texture/ray observation, delta reward,
+                       timeout cap, plus:
+                         ceiling gate           DP optimum + CEM class ceilings (§4.2)
+                         sweep.py               grid runner, resumable per (cell, seed)
+                         reference_policies.py  hand-written policies (Revisions 1-7 gates)
+                         validity_gate_trained.py  Revision 6/7 trained-agent gate
+                         recurrent_policy.py    GRU policy, T3's memory route to velocity
+  configs/             reward_function.py (v2) · reward_function_v1.py (byte-identical
+                       to analysis/reward_v1.py) · _oa.py · _h2b.py · racing_lines/ ·
+                       hyper_params.yaml
+  sweeps/              void-revision5/  the 170-run Revision 5 grid, preserved as record
+                       validity_gate_trained/  Revision 6/7 blind vs sighted, 5 seeds each
   part1_train.py       curriculum: wide → track → Vegas
   part2_train.py       warm-start + reward swap + fine-tune
-  evaluations/         per-cell progress and lap-time JSON
-  sweeps/              T1-T5 raw output: <experiment>/<cell_id>__seed<seed>.json,
-                       verdict.txt (the aggregated verdict, §12)
-  plots/ demos/ checkpoints/ runs/ logs/
+  evaluations/ plots/ demos/ checkpoints/ runs/ logs/
+benchmarks/            velocity-masked gymnasium wrappers and arm runner (§5 of the spec)
+pace/                  build_sif.sh · jobenv.py (ports, instance) · prepare_configs.py
+                       (forced time trial) · cells.yaml · manifest.py · runs.csv ·
+                       run_cell.sh · array.sbatch · submit.sh · probe_geometry.py ·
+                       probe.sbatch
+protocol/              protocol.yaml · deviations.yaml · revision_classification.yaml
+results/               generated only: tables, CSVs, figures, ceiling_search.csv,
+                       revision_audit.csv
 analysis/
-  phase0_reward_analysis.py   behaviour ranking; no simulator, <1s
-  phase1_plateau_telemetry.py binned episode-length / progress trajectories
-  phase2_testbed_results.py   T1–T5 aggregation: IQM, bootstrap, interaction test
-  phase3_ablation_results.py  DeepRacer verdict against the pre-declared criteria
-  reward_v1.py                the original reward, recovered from git history
+  all.py                       one command: raw run files → results/
+  phase0_reward_analysis.py    behaviour ranking; no simulator, <1s
+  phase1_plateau_telemetry.py  binned episode-length / progress trajectories
+  phase2a_geometry_check.py    zero-compute curvature check (reported, §12)
+  probe_geometry.py            timestep and turning-radius fits from the ICE probe
+  reward_v1.py                 the original reward, recovered from git history
 docs/
-  specs/2026-09-08-observability-plateau-study-design.md   the plan of record
-  specs/2026-08-29-plateau-ablation-design.md              superseded, kept intact
-  paper/                                                   preprint source and figures
-  report.pdf · slides.pptx · demo-video.mp4                original write-up
+  specs/2026-09-27-observability-study-rev8-design.md   the plan of record
+  specs/2026-09-08-observability-plateau-study-design.md  Revisions 1-7, kept intact
+  specs/2026-08-29-plateau-ablation-design.md           superseded, kept intact
+  plans/                                                phase plans
+  findings/2026-09-08-testbed-validity.md               C1-C3, I3, F4
+  paper/                                                preprint source and figures
+  report.pdf · slides.pptx · demo-video.mp4             original write-up
+tests/                 one file per module, fast suite runs without the simulator
 ```
 
 `analysis/reward_v1.py` being *recovered from git history* rather than reconstructed matters:
 the whole Phase 0 argument depends on ranking behaviours under the reward that actually
-trained, not a paraphrase of it.
+trained, not a paraphrase of it. The same file is copied byte-for-byte into
+`configs/reward_function_v1.py` so that cells C, A, D, E and F train on exactly that reward,
+and a test pins the two as identical.
 
 ## 6. Development and runtime environment
 
-**PACE ICE**, Georgia Tech's instructional cluster. Native x86, so the simulator container
-runs under Apptainer without emulation; `scripts/start_deepracer.sh` already detects ICE and
-builds the `.sif`. Free, so the binding constraints are walltime and the concurrent-job cap,
-not cost.
+**PACE ICE**, Georgia Tech's instructional cluster, runs the DeepRacer tier. Native x86, so
+the simulator container runs under Apptainer without emulation; the SIF is built once
+(`pace/build_sif.sh`). Free, so the binding constraints are walltime and the concurrent-job
+cap, not cost. Jobs are CPU-only, so ICE's GPU caps do not apply. The testbed and benchmark
+tiers run locally on CPU.
 
-Two consequences shape the infrastructure:
+Three consequences shape the infrastructure:
 
-- **Cells outlive a walltime slot,** so every run is requeue-safe. Full-state resume restores
-  agent, optimizer, step counters and LR-anneal position into the original TensorBoard run
-  dir, with guards that **refuse** to resume across a `DR_NUM_FRAMES` or step-budget change.
-- **Seeds are the parallel axis,** which requires a job-unique simulator port. The shipped
-  harness derives it from `hash($USER)` (`packages/deepracer_gym/envs/deepracer_gym.py:28`
-  and `scripts/start_deepracer.sh`) `[observed]`, so concurrent jobs from one account collide
-  on one port. The finished system derives it from the SLURM job ID.
+- **Cells outlive a walltime slot,** so every run is requeue-safe. A SIGUSR1 before walltime
+  triggers a full-state checkpoint (agent, optimizer, step counters, LR-anneal position), and
+  `episodes.csv` drops any rows past the checkpoint's global step on resume so replayed steps
+  are not double-counted. The resume guard **refuses** a changed reward, stack mode, frame
+  count, dones mode, seed or budget, and refuses checkpoints written before Revision 8.
+- **Seeds are the parallel axis,** so every job needs its own ports. The original project harness
+  derived one port from `hash($USER)` (`packages/deepracer_gym/envs/deepracer_gym.py:28` and
+  `scripts/start_deepracer.sh`) `[observed]`, so concurrent jobs from one account collided. The
+  finished system derives the gym, Gazebo and ROS ports from `SLURM_JOB_ID` and
+  `SLURM_ARRAY_TASK_ID`, with a unique Apptainer instance name, overlay directory and
+  read-only `configs/` copy per job.
+- **The committed simulator config resolves to head-to-bot,** so each job's configs copy is
+  forced to a time trial (`NUMBER_OF_BOT_CARS: '0'`, `NUMBER_OF_OBSTACLES: '0'`).
 
 Native ICE throughput is **unmeasured** `[assumption]`; the local Mac under Rosetta measured
-4–5 SPS `[observed]` (2026-08-29 design, Infrastructure). Measuring it is the first task in
-the plan of record, because every budget estimate depends on it.
+4–5 SPS `[observed]` (2026-08-29 design, Infrastructure). The ICE probe — 2,000 steps of cell C
+recording steps/s, CPU model, simulator restarts and per-step pose — measures it, and must run
+before the 2026-10-05 → 10-08 maintenance window.
 
 **Platform confound, and how it is handled.** Archived original project runs were on PACE CPU; some
-2026 sessions ran on Mac/MPS. Rather than chase parity, cell C is an **in-experiment
-control**: all cells share hardware, resources and seeds within this study, and no conclusion
+2026 sessions ran on Mac/MPS. Rather than chase parity, cells C and P are **in-experiment
+controls**: all cells share hardware, resources and seeds within this study, and no conclusion
 rests on new-versus-archived comparison. Archived runs are reference context only.
 
 ## 7. Core logic — the reward investigation
@@ -269,140 +318,198 @@ ent_coef than v2 and still converged).
 
 **What remains.** The v1→v2 commit (`af4ee8b`) changed four things at once — reward, 4-frame
 stacking, racing-line shaping, and lr/ent_coef. Phase 1 eliminated the hyperparameters,
-leaving **frame stacking and the reward changes confounded**. That is what the study
-separates.
+leaving **frame stacking and the reward changes confounded**. A fourth candidate surfaced
+while building the testbed: finding I3, a `dones` bug in `src/run.py` that flips the sign of
+the terminal advantage on crash transitions (§8). That is what the study separates.
 
 ## 8. The study
 
 ### Hypotheses
 
-- **H_obs (primary)** `[hypothesis]`: the plateau is caused by velocity being unobservable in
-  a single-frame observation under an action space that commands speed. Frame stacking
-  resolves it by making velocity recoverable as a finite difference of positions.
-- **H_reward** `[hypothesis]`: the reward change caused the recovery. Phase 0 refuted the
-  report's *stated* mechanism, not the possibility that the reward contributed.
+Four explanations of the v1 plateau, each paired with an experiment that can separate it from
+the others (strong inference, Platt 1964). They are not mutually exclusive.
+
+- **H_obs (primary)** `[hypothesis]`: velocity is unobservable in a single frame under an
+  action space that commands speed. Two or more *ordered* frames recover it as a finite
+  difference.
+- **H_reward** `[hypothesis]`: the v1 progress-rate reward caused the plateau. Phase 0 refuted
+  the report's *stated* mechanism, not the possibility that the reward contributed.
 - **H_capacity (nuisance, must be excluded)** `[hypothesis]`: stacking helps because it
-  enlarges the observation and network, not because it carries velocity.
+  enlarges the input and the network, not because it carries velocity.
+- **H_dones** `[hypothesis]`: finding I3. `src/run.py` overwrites `next_done` after
+  `env.reset()`, which flips the sign of the terminal advantage on crash transitions — −6.0000
+  → +1.4741 on the 6-step fixture `[observed]` (`docs/findings/2026-09-08-testbed-validity.md`
+  I3). The bug is constant across every archived run, so it cannot explain v1→v2, but it is a
+  candidate for the plateau's absolute level. The finished runner carries both behaviours
+  behind `--fix-dones` (default off, preserving the archived dynamics) `[observed]`
+  (`src/run_config.py`, commit `38d16ab`).
 
-### The quantitative prediction
+### Tier 1 — testbed
 
-Not "observability matters" but: **episode length pins at the distance to the first corner
-requiring deceleration, and moves when that corner moves** `[expected]`. Predicting the
-plateau's *value* — rather than its existence — is what makes this a mechanism claim instead
-of a comparison. A zero-compute version is checkable from waypoint geometry already in
-`configs/racing_lines/` before any run.
+**Environment** (spec §4.1). Every change is a `TestbedConfig` switch whose default
+reproduces Revisions 1-7:
 
-### Instrument-validity gate (spec §5.0)
+| switch | Revision 8 value | why |
+|---|---|---|
+| `texture_period` | 4 cells; observation gains sin, cos of `2π·x/P` | every step changes the observation, as a camera image does; two ordered frames give displacement (unaliased, since speed ≤ 1.2 < P/2), one frame gives nothing |
+| `random_track` | new track per episode, limit speeds U[0.55, 1.15] m/s | no timing can be memorised; speed knowledge is needed at every corner |
+| `speed_noise_sigma` | from the ceiling search | blind speed spreads with stationary sd ≈ σ/√(1−inertia²) `[theoretical]`, closing the stochastic-mixture loophole (§12) |
+| `num_rays` | from the ceiling search | the horizon must *allow* a sighted agent to brake from top speed; Revision 3's "braking > horizon" invariant is retracted |
+| `reward` | `'delta'`: progress this step; crash terminates | "go far without crashing", with no crawling optimum (finding C2) |
+| `cap_mode` | `'timeout'`, bootstrapped through | the cap stops defining the task |
+| `max_episode_steps` | 400, track never finishable | |
+| `stack_mode` | ordered / shuffled / **repeated** | repeated is the capacity control |
+| `inertia` | 0.96, varied in T5 | |
+| `first_severe_corner_at` | unset, or {100, 150, 200} for T4 | one 0.6 m/s corner; the rest stay random |
 
-No testbed cell runs until this passes, and it is re-checked whenever any environment
-parameter changes. A **hand-written blind reference policy** — velocity excluded, single
-frame, no memory, "brake if any ray shows the corner, else full speed" — must fail: crash on a
-majority of 20 seeds, finish rate near zero.
+**Primary endpoint:** *normalized distance* — distance covered divided by the
+full-information optimum's distance on the same track, averaged over episodes ending in the
+final 10% of training steps. Crash rate and episode length are descriptive only.
 
-That check alone is **not sufficient** `[observed]` (`docs/findings/2026-09-08-testbed-validity.md`
-F4): the completed 170-run grid (§12) found that a hand-written policy crashing 20/20 does not
-stop a **trained** policy from finding a third option the check cannot express — dawdling just
-under the corner's limit speed, never crashing, mostly running out of clock. The finished gate
-therefore has two parts: the hand-written check, retained as necessary but insufficient, plus a
-requirement that a **blind policy trained to convergence** must still crash at a materially
-non-zero rate. A non-zero blind-arm crash rate is additionally an **interpretation
-precondition**: no T-arm verdict may be read as evidence about H_obs from a grid where nothing
-crashed.
+**Ceiling gate (§4.2), before any training.** For each candidate configuration: the exact DP
+optimum on 200 sampled tracks (the endpoint's denominator); best-found CEM ceilings for blind
+k=1, repeated k=4, shuffled k=4, ordered k∈{2,3,4} and sighted k=1, with ≥ 100× PPO's
+environment steps — reported as **lower bounds**; and speed-decoding R² per class. Pass
+criteria, all required:
 
-### Tier 1 — testbed grid
+- **G1** blind k=1 ceiling ≤ 0.75 — a gap exists.
+- **G2** ordered k=2 ceiling ≥ 0.90 — one finite difference closes it.
+- **G3** sighted k=1 ceiling ≥ 0.90 — the horizon allows competent play.
+- **G4** repeated k=4 within 0.03 of blind k=1, decoding R² within 0.05 — the capacity control
+  carries no information.
+- **G5** at inertia 0, blind k=1 ceiling ≥ 0.90 — the gap vanishes when speed is not hidden.
 
-Current configuration `[observed]` (`testbed/env.py::TestbedConfig`): `inertia=0.96`,
-`length=400`, `first_corner_at=100`, `max_episode_steps=400`. Each value is the fourth attempt
-at an invariant that failed measurement three times over (§13) — inertia 0.75 left braking
-irrelevant against the sensor horizon; inertia 0.96 alone left the corner too close for the car
-to be at speed when it arrived; a 500-step cap left 40% slack for a trained policy to dawdle
-through without crashing.
+The search is declared in full: σ ∈ {0.01, 0.02, 0.04} × mean corner spacing ∈ {40, 80} ×
+`num_rays` ∈ {12, 16}, in lexicographic order; the first passing configuration is adopted and
+every evaluated one is logged to `results/ceiling_search.csv`. **If none passes, the study
+reports BLOCKED** and the grid is not extended without a new revision.
 
-**Training budget: 2,000,000 steps per run** `[observed]` (`deepracer/sweeps/verdict.txt`),
-set from a 3-seed, 1.2M-step calibration showing no arm converges under a pre-declared
-window-stability criterion and the slowest arm (a GRU policy) does not escape before ~900K
-steps. A 500,000-step robustness check runs alongside T1; the two budgets must agree or the
-divergence is itself reported.
+**Learnability gate (§4.3).** Sighted k=1 PPO at {1M, 2M, 4M} steps, 5 seeds each; the
+smallest budget whose seed-mean endpoint is ≥ 0.70 × the sighted ceiling becomes the
+production budget for every testbed arm. 4M failing is BLOCKED. No blind, stacked, repeated
+or shuffled arm trains before `prereg-v8`. The passing runs' between-seed variance sizes the
+seed count: 80% power for a 0.10 difference at Holm-adjusted α, floored at 10 and capped at 20.
 
-| # | Design | Seeds | What it decides |
-|---|---|---|---|
-| T1 | reward {v1, v2} × obs {k=1, k=4}, at 2M and 500K steps | 10 × 2 budgets | **The confound**, crossed properly. Predicts a large observability main effect, small reward effect, no interaction `[expected]` |
-| T2 | k ∈ {1,2,3,4} | 10 | **Step vs. smooth.** A step at k=1→2 means information (one finite difference = velocity); a smooth curve means capacity, refuting H_obs as stated |
-| T3 | explicit velocity · k=4 shuffled · GRU at k=1 | 10 | **Mechanism vs. capacity.** Three routes to velocity should all escape; shuffled stacking — same input dimension, same parameters, order destroyed — should not. Excludes H_capacity |
-| T4 | `first_corner_at` ∈ {100, 150, 200}, k=1 (blind) | 10 | **The quantitative prediction.** Mean crash position should track `first_corner_at` with slope ~1 |
-| T5 | inertia ∈ {0, 0.75, 0.96} × k ∈ {1,4} | 5 | **Falsification, as a margin dose-response** (revised from a single point). The predictor is the braking-to-horizon margin, not inertia directly: braking costs 1.92 of an 8-cell sensor horizon at inertia 0.75 `[observed]`, so the effect must be absent at **both** 0 and 0.75 and present only at 0.96 |
+**Grid.**
 
-The two tiers decide on **different primary endpoints** (spec §0 Revision 3). The testbed's is
-**finish rate** — the fraction of episodes reaching the end of the track within
-`max_episode_steps`, monotone in performance and immune to a length inversion the step cap
-introduced: capping episodes to fix an earlier dawdling optimum made observable runs get
-*shorter* while blind runs converged to *idling at the cap* — longer meaning worse, the
-opposite of what episode length means once DeepRacer episodes end on crash (§12 Superseded).
-Mean episodic length is still reported for the testbed as a descriptive statistic; it decides
-nothing there. DeepRacer's primary endpoint is unchanged — mean episodic length over the final
-10% of training steps.
+| # | Arms | Prediction under H_obs |
+|---|---|---|
+| T2 | k ∈ {1,2,3,4}, ordered | k=2 > k=1; k=3 and k=4 equivalent to k=2 within ±0.05 `[expected]` |
+| T3 | sighted k=1 · GRU k=1 · ordered k=4 · **repeated k=4** · shuffled k=4 (secondary) | repeated ≡ k=1 within ±0.05; ordered, sighted, GRU each > k=1; shuffled between k=1 and ordered k=4 `[expected]` |
+| T4 | k=1, `first_severe_corner_at` ∈ {100, 150, 200} | crash-distance slope on corner position in [0.8, 1.2]; **not testable** if blind crash rate < 5% in any arm — not a gate `[expected]` |
+| T5 | inertia ∈ {0, 0.75, 0.96} × k ∈ {1, 4} | the k=4 − k=1 effect present (CI excludes 0) where the ceiling gap ≥ 0.10, equivalent to 0 within ±0.05 where the gap < 0.03 `[expected]` |
 
-T5 exists because the standing objection to a purpose-built environment is that it was
-designed to produce its own answer. The reply has to be a pre-declared condition under which
-the theory demands the effect disappear.
+T1 (reward × observability) is not in the testbed; the reward question is answered where it
+matters, in DeepRacer cells B and P. T5 exists because the standing objection to a
+purpose-built environment is that it was designed to produce its own answer — the reply is a
+pre-declared condition under which the theory demands the effect disappear, with the
+thresholds fixed by computed ceilings rather than the designer's arithmetic.
 
-### Tier 2 — DeepRacer confirmation
+### Tier 2 — standard benchmarks with velocity removed
 
-`reInvent2019_wide`, **5 seeds**, 307,200 steps, v2 hyperparameters held constant.
+| Environment | Kept | Removed |
+|---|---|---|
+| CartPole-v1 | x, θ | ẋ, θ̇ |
+| Acrobot-v1 | cos/sin θ₁, θ₂ | θ̇₁, θ̇₂ |
+| LunarLander-v3 | x, y, angle, leg contacts | vx, vy, angular velocity |
 
-| Cell | Reward | Frames | Role |
-|---|---|---|---|
-| C | v1 ratio | 1 | Control — reproduce the plateau. **Gate: no reproduction, no experiment** |
-| A | v1 ratio | 4 | Frame stacking |
-| B | v2 absolute + racing line | 1 | Reward change |
-| D | v1 ratio | 2 | The step prediction: D should match A, not fall between C and A |
-| E | v1 ratio | 4, shuffled | Capacity control |
+Arms: full observation (positive control) · masked k=1 · k=2 · k=4 ordered · k=4 repeated ·
+k=4 shuffled · GRU. Shared PPO core with the zoo's published hyperparameters and budgets,
+identical across arms. **Gate:** the full-observation arm reaches the zoo's reported score
+within 10% across 5 seeds, or the environment is dropped and recorded in `deviations.yaml`
+before its other arms run. Endpoint: final-10% mean return normalized by the full arm's IQM.
+10 seeds per arm. Predictions `[expected]`: k=1 < full; k=2 and k=4 ≡ full within ±0.05;
+repeated ≡ k=1 within ±0.05; shuffled strictly between k=1 and ordered k=4.
 
-Under H_obs: C reproduces; A and D escape and are indistinguishable; E does not; B shows at
-most a small effect `[expected]`. Under H_reward: B escapes and A does not. Under H_capacity:
-E escapes with A and D falls between C and A. If no cell escapes, both H_obs and H_reward are
-wrong for this environment and the paper says so.
+### Tier 3 — DeepRacer confirmation
 
-**Ordering guard:** the confirmation cells and their predicted outcomes are fixed in the plan
-of record *before* the testbed sweep runs. The testbed may explain; it may not select what
-gets confirmed.
+`reInvent2019_wide`, seeds 0-4, **700,000 steps** (v2's own annealing budget, §12), v2
+hyperparameters held constant, **no early stopping**.
 
-**Seed count is declared at 5 and analyzed once.** No extension to 7 because 5 looked
-marginal — optional stopping is the error class this paper is about.
+| Cell | Reward | Frames | Dones | Role |
+|---|---|---|---|---|
+| C | v1 ratio | 1 | archived (bug) | control — reproduce the plateau. **Gate** |
+| P | v2 + racing line | 4 ordered | archived | **positive control — reproduce v2's escape. Gate** |
+| A | v1 ratio | 4 ordered | archived | frame stacking alone |
+| D | v1 ratio | 2 ordered | archived | the step: D should match A |
+| E | v1 ratio | 4 **repeated** | archived | capacity control |
+| B | v2 + racing line | 1 | archived | reward change alone |
+| F | v1 ratio | 1 | **fixed** | H_dones |
+
+35 runs, 24.5M simulator steps.
+
+| Hypothesis | Predicted pattern `[expected]` |
+|---|---|
+| H_obs | C plateaus; A and D escape and are equivalent; E does not escape; B at most a small effect; F does not escape |
+| H_reward | B escapes; A does not |
+| H_capacity | E escapes with A; D falls between C and A |
+| H_dones | F escapes |
+| none | no cell other than P escapes — H_obs, H_reward and H_dones are all wrong for this environment, and that is the reported outcome |
+
+**Geometry prediction, restated from measurement.** The ICE probe logs pose every step; the
+simulator timestep and the minimum turning radius per speed tier are fitted from it, replacing
+the assumed 0.165 m wheelbase. The kinematic plateau prediction is recomputed and written into
+`protocol.yaml` **before any cell runs**; it passes if cell C's final-window IQM episode length
+is within ±20% of the predicted step `[expected]`.
+
+**Ordering guard:** every cell, prediction and threshold is fixed in `protocol.yaml` and tagged
+`prereg-v8` before any outcome run. The testbed and benchmarks may explain; they may not select
+what gets confirmed.
+
+**Seed count is declared at 5 and analyzed once.** No extension because 5 looked marginal —
+optional stopping is the error class this paper is about. A power statement — the minimum
+detectable IQM difference at n=5, bootstrapped from the archived v1 run's per-episode lengths —
+is written into `protocol.yaml` before launch, and every non-significant comparison is read
+against it.
 
 ### Pre-declared criteria
 
-Carried forward **unchanged** from the 2026-08-29 design `[observed]`, written before any
-data existed:
+Carried forward from the 2026-08-29 design, written before any data existed, with the budget
+extended from 307,200 to 700,000 steps:
 
-- **Plateau reproduced (C):** every 30K-step bin's mean episodic length in [28, 42], and
-  last-bin minus first-bin < 5 steps. The archived v1 run sat at 34.1 → 35.3 over 300K.
+- **Plateau (per seed):** every 30K-step bin's mean episodic length in [28, 42], and last-bin
+  minus first-bin < 5 steps. The archived v1 run sat at 34.1 → 35.3 over 300K `[observed]`.
 - **Escape, primary:** two consecutive bins with mean episodic length > 50. The archived v1
-  run never exceeded ~36 in any bin.
-- **Escape, secondary (trend):** last-bin mean exceeds first-bin mean by > 15 steps (~45%);
-  the archived v2 run met this by ~200K.
-- **No-escape:** neither met by 307,200 steps.
+  run never exceeded ~36 in any bin `[observed]`.
+- **Escape, secondary (trend):** last-bin mean exceeds first-bin mean by > 15 steps.
+- **No-escape:** neither escape criterion met by 700,000 steps.
+- **Cell verdicts:** a cell *escapes* if ≥ 3 of 5 seeds meet an escape criterion; C
+  *reproduces* if ≥ 4 of 5 meet the plateau criterion. **If C does not reproduce, or P does
+  not escape, every other cell is reported descriptively and supports no hypothesis.**
 
-Equally pre-declared, and applied to each tier's own primary endpoint (mean episodic length for
-DeepRacer, finish rate for the testbed — see above): **aggregation** is IQM with stratified
-bootstrap 95% CIs; **effects** are reported as IQM differences with CIs plus P(X > Y); the
-**T1 interaction** is a permutation test on the interaction contrast; the comparison family is
-fixed and Holm-corrected, and anything outside it is labeled exploratory in those words.
+**Endpoint** (DeepRacer): mean episodic length over the final 10% of steps. Cells are compared
+by IQM difference with a stratified bootstrap 95% CI. **Holm family:** A−C, D−C, E−C, B−C,
+F−C, and the D−A equivalence test (margin ±10 steps). Each tier decides on its own primary
+endpoint (normalized distance in the testbed, normalized return in the benchmarks, episode
+length in DeepRacer); anything outside a declared family is labeled exploratory in those words.
 
 ## 9. Trade-offs
 
-- **Two tiers rather than DeepRacer alone.** Buys seed counts, a properly crossed 2×2, and an
-  answer to the generality objection; costs a new environment and the risk that the toy
-  absorbs the project, held off by the ordering guard.
-- **A purpose-built testbed rather than a standard benchmark.** The pathology has to be
-  manufacturable on demand, which no off-the-shelf environment offers; costs external
-  validity, bought back by T5 and by the DeepRacer tier.
-- **One PPO implementation across both tiers.** Removes the algorithm as a confound; costs a
-  refactor of `src/run.py`.
+- **Three tiers rather than DeepRacer alone.** Buys seed counts, a validated mechanism and an
+  answer to the generality objection; costs a new environment, a benchmark harness, and the
+  risk that the toy absorbs the project — held off by the ordering guard and by the ceiling
+  gate's hard BLOCKED exit.
+- **A purpose-built testbed *and* standard benchmarks.** The testbed manufactures the
+  pathology on demand, which no off-the-shelf environment offers, but four redesigns showed
+  its designer can be wrong about it (§13). The benchmarks buy back external validity with
+  environments and hyperparameters nobody here chose.
+- **Computed ceilings over trained-agent gates.** Checks the whole policy class before any
+  training, so a gate cannot pass on a hand-picked set of policies again; costs a DP and a CEM
+  search per configuration, and CEM ceilings are only lower bounds.
+- **Repeated-frame stacking as the capacity control, not shuffled.** Shuffled stacking keeps
+  ~70% of the ordered stack's speed information because the car only moves forward (§12);
+  repeated frames match input dimension and parameters with zero temporal information. Shuffled
+  stays as a secondary partial-information arm.
+- **700K steps rather than 307K.** Matches v2's annealing budget, so the positive control can
+  register v2's escape; roughly doubles the DeepRacer compute.
+- **One PPO implementation across every tier.** Removes the algorithm as a confound.
+- **`--fix-dones` off by default.** Keeps six cells comparable with the archived runs that
+  calibrated the criteria; cell F isolates the bug's effect instead of silently changing every
+  cell.
 - **PACE ICE over local Mac.** Native x86, parallel seeds, $0; costs walltime fragmentation
-  and requires the port fix.
-- **Five seeds in DeepRacer, ten in the testbed.** Honest about what each tier can afford;
-  five is still few, and the paper says so rather than implying otherwise.
+  and requires per-job isolation.
+- **Five seeds in DeepRacer, power-sized seeds elsewhere.** Honest about what each tier can
+  afford; five is still few, and the paper says so.
 - **Discrete 15-action space over continuous control.** Simpler and stable for PPO; costs
   fine-grained throttle control. Also load-bearing for the hypothesis — commanding speed
   without observing it is the pathology.
@@ -415,31 +522,50 @@ fixed and Holm-corrected, and anything outside it is labeled exploratory in thos
 
 An end-to-end **smoke test** — a short cell-C run, SIGINT mid-run, resume to completion —
 verifies reward swap, sim boot, training, graceful stop, and counter-continuous resume. It
-has been run and surfaced two issues, both fixed `[observed]` (commit `f868ea5`).
+has been run and surfaced two issues, both fixed `[observed]` (commit `f868ea5`). The finished
+system repeats it as a 200-step local Docker smoke of the Revision 8 runner before the ICE
+handoff.
+
+The fast suite (`pytest -m "not slow" tests`) runs without the simulator and pins the
+properties the study depends on:
+
+- the v1 reward module is byte-identical to the recovered v1 reward;
+- the ordered stack is byte-identical to the archived `FrameStack` (golden test), and the
+  repeated stack has the same dimensions with zero speed information;
+- `--fix-dones` reproduces the I3 fixture: fixed → terminal advantage −6.0000, archived →
+  +1.4741;
+- the resume guard refuses a changed cell and pre-Revision 8 checkpoints; `episodes.csv` does
+  not duplicate replayed steps;
+- manifest index → (cell, seed) mapping; port and instance uniqueness across array tasks;
+  per-job configs forced to a time trial through the real `get_race_type`;
+- the testbed's Revision 8 switches, with defaults reproducing Revisions 1-7.
+
+Tasks 1-4 of the DeepRacer phase plan (reward selection, stack modes, the dones rule and resume
+guard, raw run records) are implemented with their tests `[observed]` (commits `23a91f1`,
+`65a423b`, `38d16ab`, `01edf38`).
 
 Robustness machinery, load-bearing under a simulator that fails often: ZMQ retry-plus-restart
-around `env.step`/`env.reset`; checkpoints every five PPO updates; full-state resume; guards
-refusing resume across a frame-count or budget change; one Ctrl+C stopping cleanly at the
-next update boundary.
-
-The encoder input-dim risk is closed rather than mitigated: `DR_NUM_FRAMES` drives every
-derived shape at import, verified at 1 and 4 frames (observation 38,464 vs 153,856) with
-tests passing `[observed]` (2026-08-29 design §Risks). The finished system extends this to
-k = 2 and to the shuffled variant, which shares one wrapper with ordered stacking so the two
-cannot diverge in input dimension.
+around `env.step`/`env.reset`; checkpoints every five PPO updates; full-state resume;
+SIGUSR1 and Ctrl+C both stopping cleanly at the next update boundary.
 
 ## 11. Outputs and artifacts
 
-- **The preprint** (`docs/paper/`) — arXiv, cs.LG
+- **The preprint** (`docs/paper/`) — arXiv, cs.LG; written after every result exists
+- **`python -m analysis.all`** and **`results/`** — every table, CSV and figure, regenerated
+  from raw run files, including `ceiling_search.csv` and `revision_audit.csv`
+- **`protocol/`** — the frozen pre-registration (`prereg-v8`), deviations, revision
+  classification
 - **`analysis/phase0_reward_analysis.py`** — the refutation, reproducible in under a second
 - **`analysis/phase1_plateau_telemetry.py`** — budget and hyperparameter elimination
-- **`analysis/phase2_testbed_results.py`** — the controlled mechanism evidence
-- **`analysis/phase3_ablation_results.py`** — the mechanical verdict on the confirmation cells
-- **`testbed/`** — the environment, reusable by anyone testing an observability hypothesis
-- **`deepracer/sweeps/`** — the raw T1–T5 grid output: 170 per-run JSON records and
-  `verdict.txt`, the aggregated verdict against the pre-declared criteria
+- **`testbed/`** — the environment and its ceiling gate, reusable by anyone testing an
+  observability hypothesis
+- **`benchmarks/`** — velocity-masked standard environments
+- **`pace/`** — the SLURM array, per-job isolation and the ICE probe
+- **`deepracer/sweeps/void-revision5/`, `validity_gate_trained/`** — the earlier
+  instrument's runs, preserved as the record the revision audit points to
 - **`README.md`** — results, the correction, and the method
-- **`evaluations/`, `plots/`, `demos/`** — per-cell metrics, figures, recorded episodes
+- **`evaluations/`, `plots/`, `demos/`** — original project per-cell metrics, figures, recorded
+  episodes
 - **`docs/report.pdf`, `slides.pptx`, `demo-video.mp4`** — the original write-up, retained
   with its error documented rather than quietly corrected
 
@@ -487,16 +613,26 @@ any 30K bin.
 **Phase 0 and Phase 1** as in §7: the report's reward diagnosis is refuted, the discount
 factor governs behaviour ranking, and training budget and hyperparameters are ruled out.
 
-**The testbed grid has run; no DeepRacer confirmation cell has.** `deepracer/runs/`
-contains only Part I/II run dirs and `evaluations/` only their outputs — cells C/A/B/D/E have
-not executed `[observed]`. The testbed's T1–T5 grid, by contrast, completed in full: 170 runs
-at 2,000,000 steps each, recorded under `deepracer/sweeps/` `[observed]`
-(`deepracer/sweeps/verdict.txt`). Its result is not usable evidence about H_obs — see "The
-testbed grid: void as evidence" below. It ran under the instrument's third configuration
-(`max_episode_steps=500`); the environment now carries the corrected fourth configuration
-(`max_episode_steps=400` `[observed]`, `testbed/env.py`), and a rerun on it is outstanding. The
-DeepRacer runner, resume path, frame-count plumbing and verdict script for the C/A/B/D/E design
-exist and are smoke-tested.
+**No Revision 8 outcome run has executed.** No DeepRacer confirmation cell has run
+(`deepracer/runs/` holds only Part I/II run dirs) `[observed]`; the Revision 8 testbed
+switches, ceiling gate, benchmarks, `pace/`, `protocol/` and `results/` are not yet built
+`[observed]` (repository at `01edf38`). What exists for the DeepRacer tier is the per-run
+runner: reward selection, repeated stacking, the dones rule, the resume guard and raw run
+records (§10).
+
+**The archived v2 run's escape, binned** `[observed]` (spec Revision 8 §0.4, archived v2 run on
+`reInvent2019_wide`): mean episodic length per 30K-step bin was 31-36 (0-150K), 37-44
+(150-300K), 43-47 (300-420K), **59.1** (420-450K), **89.0** (450-480K), 108-117 (480-560K). The
+primary escape criterion is first met at **480K**; at 307,200 steps v2 sat near 45 — neither
+escaped nor plateaued. Its logged learning rate (1.0e-4 at step 512, 6.01e-5 at 280,064,
+2.01e-5 at 559,616) implies a **700K** annealing budget `[observed]`, so a 307K run would also
+have annealed the rate to zero before the point where v2 escaped. v1's archived run used a
+300K budget (1.5e-4 annealed to 3e-7) `[observed]`. This is why the DeepRacer budget is 700K.
+
+**Correction to the carried-forward criteria.** The 2026-08-29 design, and this document through
+v3, stated that the archived v2 run met the secondary escape criterion "by ~200K". It did not:
+the bin mean was 40.0 at 180-210K against 51.1 required; the first bin above 51.1 is 420-450K
+`[observed]` (spec Revision 8 §0.4).
 
 **Zero-compute geometry check weakens H_obs's quantitative prediction** `[observed]`
 (`analysis/phase2a_geometry_check.py`, output archived at
@@ -514,42 +650,49 @@ corner whose curvature-limited speed falls below cruise speed" for any plausible
 pair. This does not by itself rule out partial observability as a cause of the plateau, but it
 does rule out the specific quantitative mechanism this check tests: the ~34-step ceiling is
 not the geometric consequence of a curvature-forced slowdown under any swept assumption.
-`MU_RANGE` and `SPEED_TIERS` were not widened to search for agreement.
+`MU_RANGE` and `SPEED_TIERS` were not widened to search for agreement. The finished study
+replaces the assumed geometry with a measured one (§8, geometry prediction).
 
-**The testbed grid completed and is void as evidence about H_obs** `[observed]`
-(`deepracer/sweeps/verdict.txt`). `crash_rate` was 0.00–0.01 in every cell of every
-experiment; the pathology the testbed exists to manufacture — crashing at a corner the agent
-could not slow for — did not occur once. `mean_len` sat at 483–499 against the then-current
-500-step cap in every arm, so every cell was decided by whether the agent beat the clock, not
-by whether it could anticipate a corner. Mechanism: the §5.0 hand-written gate crashes 20/20
-because it drives flat out, but a **trained** policy found a third option the gate cannot
-express — dawdle just under the corner's limit speed — and the 500-step cap against a 358-step
-fastest traverse left 40% slack, enough for that to nearly finish without ever being at risk.
+**The Revision 5 testbed grid completed and is void as evidence about H_obs** `[observed]`
+(`deepracer/sweeps/void-revision5/verdict.txt`). 170 runs at 2,000,000 steps, under
+`max_episode_steps=500`. `crash_rate` was 0.00–0.01 in every cell of every experiment;
+`mean_len` sat at 483–499 against the 500-step cap in every arm, so every cell was decided by
+whether the agent beat the clock. **T3's effects were real but off-target**:
+`explicit_velocity_k1` reached IQM finish rate 0.857 against a 0.288 blind baseline
+(`absolute_k1`), and `shuffled_k4` (0.672) escaped too, contradicting the then-declared
+prediction that shuffled stacking would not. **T4 was structurally untestable**: only one seed
+crashed at all (`first_corner_at=100`, crash position 102.0). T2's per-transition CIs were
+mixed and non-monotone. A 500,000-step robustness check agreed with the 2M T1 verdict — both
+PARTIAL — and the 3-seed, 1.2M-step calibration that set the 2M budget found no arm converged
+and the GRU arm escaping in one of three seeds, not before ~900K `[observed]`.
 
-Consequence: **T1's null, T2's flat curve in `k`, and T5's absent effect are void as evidence
-about H_obs** `[observed]` — they say only that in a task where nobody crashes, frame depth
-does not matter. **T3's effects are real but off-target**: `explicit_velocity_k1` reaches IQM
-finish rate 0.857 against a 0.288 blind baseline (`absolute_k1`, T1) — a genuine effect, but on
-finishing in time, not on shedding speed for a corner — and it does **not** exclude H_capacity,
-because `shuffled_k4` (0.672) escapes too, contradicting the pre-declared prediction that
-shuffled stacking would not escape. **T4 is structurally untestable** at this configuration:
-only one seed crashed at all (`first_corner_at=100`, crash position 102.0), with zero crashes
-at 150 and 200, so there is not enough crash-position data to fit the predicted regression of
-crash position on corner distance.
+*Why it is void has been re-explained twice, and the observations above stand under every
+explanation.* Revision 6 attributed it to crash avoidance; Revision 7 retracted that and
+attributed it to lost dynamic range; **Revision 8 found the structural reason** `[observed]`
+(spec Revision 8 §0.2-0.3, scratch computations): on the featureless straight, 80 steps at full
+speed with k=4 produce **1 distinct observation**, so stacked frames are identical and velocity
+becomes recoverable only once the corner is in view — 8 cells out, when braking from 1.2 m/s
+needs 9.67. Revision 3's own invariant (braking distance > ray horizon) guaranteed stacking
+could not help. And because the car only moves forward, a *shuffled* stack still encodes
+displacement: speed-decoding R² in corner-visible states was −0.07 (k=1), −0.07 (k=4
+repeated), 0.17 (k=4 shuffled), 0.24 (k=4 ordered) `[observed]` — shuffled keeps ~70% of the
+ordered stack's information, which explains its 0.672.
 
-**Training-budget calibration** `[observed]` (spec §0 Revision 5): a 3-seed, 1.2M-step
-calibration run found no arm converges under the pre-declared "three consecutive windows
-moving < 0.05" criterion, and the slowest arm (a GRU policy) escaped to a 1.00 finish rate in
-only one of three seeds, not before ~900K steps. The production budget was set to 2,000,000
-steps on that evidence. A 500,000-step robustness check run alongside T1 agrees with the 2M
-verdict — both PARTIAL against the pre-declared prediction `[observed]` — though per the
-crash-rate finding above, neither budget's T1 verdict bears on H_obs.
+**The Revision 6/7 trained-agent gate: blind and sighted both finish 0/5** `[observed]`
+(`deepracer/sweeps/validity_gate_trained/`, 2,000,000 steps, cap 400). Blind: final-window
+finish rate 0.000 and crash rate 0.000 in all 5 seeds. Sighted (velocity in the observation):
+finish rate 0.000 in all 5 seeds, crash rate 0.000-0.026. Revision 7's gate required blind ≤
+0.15 and sighted ≥ 0.70, so it BLOCKED.
 
-**Fix, pre-registered** (spec §0 Revision 6): `max_episode_steps` moved 500 → 400 (12% slack
-over the fastest traverse, against 40% before), the §5.0 gate was extended to require a trained
-agent, and a non-zero blind-arm crash rate became an explicit precondition for reading any
-T-arm verdict as evidence about H_obs. All three are part of the finished instrument (§8); the
-grid above has not yet been rerun against them.
+**A blind policy matches a sighted one in the Revision 7 testbed** `[observed]` (spec Revision
+8 §0.1, 300 rollouts each, cap 400, scratch computation): a memoryless blind policy mixing 1.2
+m/s w.p. 0.6-0.75 with 0.8 on the straight, braking once the corner is in view, finishes
+**1.00** in 372-378 steps for return ~171; a sighted bang-bang hold of v* ∈ [1.0, 1.15] finishes
+1.00 in 364-374 steps for ~170. Inertia averages out the sampling noise, so a stochastic mixture
+holds a safe *expected* speed. Revision 7's gate argument compared only constant policies and
+missed this; the two trained arms finishing 0% is a PPO optimization failure, not an
+information gap. This is the fourth instance of the pattern in §13, and the reason the finished
+gate computes ceilings over the policy class.
 
 ### Superseded
 
@@ -557,8 +700,8 @@ grid above has not yet been rerun against them.
 on a local Mac under Rosetta, on the reasoning that cloud cost and queueing were not worth
 it and that internal consistency across cells substituted for statistical power. PACE ICE
 access removed the cost argument, and single-seed cells cannot support the causal claim the
-paper makes. Cells C/A/B survive unchanged inside a five-cell, five-seed design; the
-pre-declared criteria survive verbatim.
+paper makes. Cells C/A/B survive unchanged inside a multi-seed design; the pre-declared
+criteria survive with their budget extended.
 
 **Superseded (2026-09-08, spec Revision 2):** the testbed's first configuration used
 `inertia=0.75`, no episode step cap, and mean episodic length as its endpoint, on the reasoning
@@ -586,61 +729,94 @@ falsification condition was restated at the same time, from a single point (iner
 margin dose-response (inertia ∈ {0, 0.75, 0.96}), because a single point could not show the
 effect tracked the braking-to-horizon margin rather than inertia as such.
 
-**Superseded (2026-09-09, spec Revision 6):** the completed 170-run grid showed the instrument
-had failed a third time — see "The testbed grid: void as evidence" above. `max_episode_steps`
-moved 500→400 and the §5.0 gate was extended to require a trained agent, per that section.
+**Superseded (2026-09-09, spec Revision 6):** the completed 170-run grid was read as the
+instrument failing a third time, by crash avoidance. `max_episode_steps` moved 500→400 and the
+§5.0 gate was extended to require a *trained* blind policy to crash at a rate ≥ 0.10, with a
+non-zero blind crash rate made a precondition for reading any T-arm verdict.
+
+**Superseded (2026-09-09, spec Revision 7):** Revision 6's crash-rate gate was retracted. At
+cap 400 the trained blind policy crashed 0.000 and finished 0.000 `[observed]`, and a direct
+return computation showed why: fast-and-braking 170.8, always-slowest 89.0, flat-out 11.3 — a
+blind agent that cannot brake in time from full speed *correctly* cruises. The gate became a
+control contrast (trained blind finish ≤ 0.15, trained sighted ≥ 0.70) with crash rate reported
+but not gated. The 500→400 cap stood.
+
+**Superseded (2026-09-27, spec Revision 8):** Revisions 1-7's testbed — one fixed corner, rays
+only, the `absolute`/`ratio` rewards, the cap as a terminal condition, finish rate as the
+endpoint, "braking distance > ray horizon" as its invariant, and trained-agent gates — is
+replaced by the configuration of §8. Reasons, each `[observed]` above: the blind policy class
+matches the sighted one there (§0.1), stacking carries no information on the straight (§0.2),
+and the Revision 7 gate BLOCKED on both arms. Also superseded at Revision 8:
+- **Shuffled stacking as the capacity control**, chosen because it matched dimension and
+  parameters with "order destroyed". It keeps ~70% of the speed information; repeated stacking
+  replaces it.
+- **T1 (reward × observability) in the testbed**, dropped: the testbed's reward is now `delta`,
+  and the reward question is answered in DeepRacer cells B and P.
+- **The 307,200-step DeepRacer budget**, chosen to match the archived v1 run. It cannot
+  register v2's escape (first met at 480K), and truncating it changes the LR anneal; now 700K.
+- **Five DeepRacer cells**, now seven: P added as a positive control, because a study whose
+  known-escaping configuration cannot escape at the chosen budget can support nothing; F added
+  for H_dones.
 
 ### Expected
 
-- Cell C **reproduces the plateau** under the pre-declared criteria `[expected]`. If it does
-  not, the confirmation stage stops at the gate by design.
-- Under H_obs, **A and D escape, E does not, B shows at most a small effect** `[expected]`.
-- In the testbed, **the k=1→2 improvement is a step, not a smooth curve in k** `[expected]`.
-  T2's completed run found neither pattern cleanly — a mixed, non-monotone set of per-transition
-  CIs `[observed]` (`deepracer/sweeps/verdict.txt`) — but per "The testbed grid: void as
-  evidence" above, that result does not bear on H_obs, and the prediction remains open pending a
-  rerun on the corrected instrument.
+- The ceiling gate passes on one of its 12 declared configurations, or the study reports
+  BLOCKED with `results/ceiling_search.csv` `[expected]`.
+- In the testbed and benchmarks, **the k=1→2 improvement is a step, not a smooth curve in k**,
+  and repeated stacking is equivalent to k=1 `[expected]`.
+- Cell C **reproduces the plateau** and cell P **reproduces v2's escape** at 700K `[expected]`.
+  If either fails, the other cells are descriptive by design.
+- Under H_obs, **A and D escape and are equivalent, E does not, B shows at most a small effect,
+  F does not escape** `[expected]`.
 - The plateau's *value* tracks the distance to the first deceleration-requiring corner
-  `[expected]` — live for the testbed tier, where the crash model is defined by construction.
-  Its DeepRacer-geometry operationalization has already been tested and did not hold: the
-  friction/curvature sweep on `reInvent2019_wide` (see "Observed — the investigation" above)
-  found no limiting corner at all for any swept (cruise, mu), so that specific operationalization
-  found no value to compare against the observed 34 steps. Its testbed-tier operationalization
-  (T4) ran in the completed grid but was **structurally untestable**: with crash rate near zero
-  there was no crash-position data to regress `[observed]`, and the prediction remains open
-  pending a rerun on the corrected instrument.
+  `[expected]` — tested in the testbed by T4, and in DeepRacer against a kinematic prediction
+  recomputed from the measured probe geometry. The earlier operationalization on assumed
+  geometry found no limiting corner at all (above).
 
 ## 13. Failure modes and limitations
 
-- **The testbed may not reproduce the pathology.** Then H_obs is wrong, and the paper reports
-  that — the discipline it argues for, applied to itself.
-- **Three testbed redesigns, each caught only by measurement, not reasoning** `[observed]`
-  (`docs/findings/2026-09-08-testbed-validity.md`, spec §0 Revisions 2/3/6). Revision 1's
-  design reasoned about braking distance at inertia 0.75 and missed that 1.92 of 8
-  sensor-horizon cells left velocity hidden but irrelevant — a memoryless policy survived
-  everything. Revision 2 raised inertia to 0.96 on the same kind of reasoning and missed that
-  the corner (cell 40) arrived before the car was up to speed — braking from 1.07 m/s was still
-  easy (found writing Revision 3). Revision 3's own gate tested only a hand-written, flat-out
-  reference policy and missed that a trained policy could dawdle just under the corner's limit
-  speed rather than crash (found writing Revision 6). Each check tested a property the designer
-  reasoned about rather than what a trained agent actually does, and each gap surfaced only when
-  something measured it — the same class of error the paper's central claim describes, found
-  inside the instrument built to demonstrate it. It belongs in the write-up as a finding, not
-  smoothed over.
-- **Cell C may not reproduce.** The gate stops the confirmation stage; reportable as a
+- **The ceiling gate may BLOCK.** Then the testbed cannot test H_obs at any declared
+  configuration, and that is reported with the search log rather than fixed by extending the
+  grid.
+- **Four testbed redesigns, each caught only by measurement, not reasoning** `[observed]`
+  (`docs/findings/2026-09-08-testbed-validity.md`; spec Revision 8 §0.5):
+
+  | Revision | Flaw | What the check tested | What was true |
+  |---|---|---|---|
+  | 1 | velocity hidden but irrelevant | designer's braking arithmetic | memoryless policy survived |
+  | 3 | corner too close to reach speed | braking from *top* speed | agent arrived at 1.07 m/s |
+  | 6 | crashes avoidable by dawdling | a hand-written flat-out policy | learned policies idled below the limit |
+  | 7 | blind mixing matches sighted play | two constant policies | a stochastic blind policy finishes 100% |
+
+  In every case the check covered a hand-picked set of policies, never the whole policy class —
+  the same class of error the paper's central claim describes, found inside the instrument
+  built to demonstrate it. It belongs in the write-up as a finding, recorded as data in
+  `results/revision_audit.csv`, not smoothed over.
+- **CEM ceilings are lower bounds.** A class's true ceiling may be higher than the best found,
+  so G1 and G4 could pass on a search failure. The ≥ 100× PPO-step budget is the mitigation,
+  not a proof.
+- **The testbed analogy expresses blindness differently from DeepRacer.** In the testbed the
+  slowest tier stays below every corner limit, so a safe strategy always exists and
+  velocity-blindness shows up as covering less distance; in DeepRacer a slow car still leaves
+  the track through steering error, which is why v1 crashed at ~34 steps. Cross-tier claims
+  must be stated in those terms.
+- **Cell C or P may not reproduce.** The gates stop the confirmation stage; reportable as a
   platform- or configuration-dependent plateau.
 - **Five seeds is still few.** IQM with bootstrap CIs is honest about interval width; it does
-  not manufacture power.
+  not manufacture power, and the pre-launch power statement says how large an effect n=5 can
+  see.
 - **A purpose-built environment invites the charge that it was built to give this answer.**
-  T5 is the pre-declared answer to that charge, not a rebuttal written afterwards.
+  T5 and the benchmark tier are the pre-declared answers to that charge.
 - **Frame stacking as a velocity fix is not novel** — DQN did it in 2015. The contribution is
   the diagnosis and the protocol, and the paper must say so plainly rather than oversell the
   mechanism.
 - **The Phase-0 v2 column uses the no-racing-line fallback** and is not faithful to the
   trained configuration.
+- **Fixing `dones` breaks comparability with the archived runs** that calibrated the criteria;
+  that is why only cell F fixes it.
 - **Original project results are n = 5 at one seed** `[observed]` and carry no interval.
-- **Throughput drift across sessions** (queue, node, thermals). Logged per session; learning
-  dynamics per step are unaffected by wall-clock speed.
+- **Throughput drift across sessions** (queue, node, thermals). Logged per run in
+  `manifest.json`; learning dynamics per step are unaffected by wall-clock speed.
 - **DeepRacer is a simulator.** Nothing here transfers to a physical vehicle.
 
 ## 14. Reproducibility
@@ -649,19 +825,23 @@ moved 500→400 and the §5.0 gate was extended to require a trained agent, per 
 python analysis/phase0_reward_analysis.py      # refutation; no simulator, <1s
 python analysis/phase1_plateau_telemetry.py    # budget/hyperparameter elimination
 
-python -m testbed.sweep --experiment T1        # testbed; CPU only, no simulator
-                                                # (--experiment all runs T1-T5; --tag
-                                                # names the T1 budget-robustness variant)
-python analysis/phase2_testbed_results.py
+# testbed and benchmarks — local, CPU only, no simulator
+python -m testbed.sweep ...                    # ceiling gate, learnability gate, T2-T5
+python -m benchmarks ...                       # velocity-masked gymnasium arms
 
 # DeepRacer tier — PACE ICE, Apptainer
-sbatch slurm/ablation_array.sbatch             # cells × seeds as an array job
-python analysis/phase3_ablation_results.py     # verdict vs. pre-declared criteria
+bash pace/build_sif.sh                         # once
+sbatch pace/probe.sbatch                       # throughput + geometry probe
+bash pace/submit.sh                            # 35-run array over pace/runs.csv
+
+python -m analysis.all                         # every table, CSV, figure → results/
 ```
 
-Every figure in the preprint rebuilds from committed configs and seeds. The analysis and
-testbed tiers reproduce on any machine with Python; only the DeepRacer tier needs the
-simulator container and an x86 host.
+Every figure in the preprint rebuilds from committed configs, seeds and raw run files, and the
+analysis refuses a run whose config hash does not match `protocol.yaml`. The analysis, testbed
+and benchmark tiers reproduce on any machine with Python; only the DeepRacer tier needs the
+simulator container and an x86 host. The voided Revision 1-7 configurations remain runnable
+through `TestbedConfig` defaults.
 
 ## 15. Operationalization
 
@@ -670,8 +850,10 @@ None, and none is appropriate. The transferable output is the **protocol**, not 
 1. When a fix works, state the explanation as a separate, testable claim.
 2. Try to refute it with the cheapest instrument that could — analysis before simulation.
 3. Eliminate the obvious alternatives before designing an expensive experiment.
-4. Where the mechanism can be controlled, control it; where it originally failed, confirm it.
-5. Write the predictions down, with the seed count and the endpoint, *before* running.
+4. Validate the instrument against the whole policy class, not a policy you wrote by hand.
+5. Where the mechanism can be controlled, control it; where it originally failed, confirm it,
+   with a positive control that must reproduce the known fix.
+6. Write the predictions down, with the seed count and the endpoint, *before* running.
 
 ## 16. Definition of done
 
@@ -679,41 +861,50 @@ None, and none is appropriate. The transferable output is the **protocol**, not 
 - [x] Part II adaptation across two race types × three tracks, with baselines `[observed]`
 - [x] The original reward diagnosis tested and its refutation published (Phase 0) `[observed]`
 - [x] Training budget and hyperparameters eliminated (Phase 1) `[observed]`
-- [x] Study pre-registered with hypotheses, predictions, seed counts and endpoints fixed in
-      advance `[observed]` (`docs/specs/2026-09-08-...`)
 - [x] Zero-compute geometry check run and reported, whichever way it comes out `[observed]`
-- [ ] Native ICE throughput measured; job-unique port and SLURM array infrastructure working
 - [x] Shared PPO core extracted; testbed built against it `[observed]`
       (`docs/findings/2026-09-08-testbed-validity.md`: PPO extraction bit-for-bit
       behaviour-preserving, `tests/test_ppo_core.py`)
-- [x] Testbed grid T1–T5 executed at declared seed counts `[observed]` — 170 runs at
-      2,000,000 steps, run on the instrument's third configuration
-      (`max_episode_steps=500`); **void as evidence about H_obs** (§12) and must be rerun
-      on the corrected fourth configuration (`max_episode_steps=400`, now in place
-      `[observed]`, `testbed/env.py`) before any verdict counts
-- [ ] **Instrument-validity gate (§5.0) passes on a *trained* agent**, not merely the
-      hand-written reference policy — the hand-written check alone passed while a trained
-      blind policy still avoided crashing across the whole completed grid (§12)
-- [ ] **Non-zero blind-arm crash rate confirmed** as a precondition before any T-arm verdict
-      is read as evidence about H_obs — not yet met (`crash_rate` 0.00–0.01 `[observed]` in
-      every cell of the completed grid)
-- [ ] Cell C run at 5 seeds; plateau reproduced, or the confirmation stage abandoned at the gate
-- [ ] Cells A, B, D, E run at 5 seeds each (only if C reproduces)
-- [ ] Analysis returns a verdict against §8's criteria with no post-hoc endpoint changes
+- [x] Revisions 1-7 testbed runs executed and preserved as record `[observed]`
+      (`sweeps/void-revision5/`, `sweeps/validity_gate_trained/`) — void as evidence about
+      H_obs (§12)
+- [x] DeepRacer per-run runner: reward per process, repeated stacking, `--fix-dones`, resume
+      guard, raw run records `[observed]` (commits `23a91f1`–`01edf38`)
+- [ ] `pace/` infrastructure: per-job ports and instances, forced time trial, 35-run manifest,
+      SLURM array with requeue
+- [ ] ICE probe run before 2026-10-05; throughput measured; geometry prediction restated from
+      measured values and written into `protocol.yaml`
+- [ ] Testbed Revision 8 switches built; §4.2 ceiling gate passes, or BLOCKED reported with
+      `results/ceiling_search.csv`
+- [ ] §4.3 learnability gate passes and the production budget is set
+- [ ] Benchmark full-observation gates pass, or drops recorded in `deviations.yaml`
+- [ ] Power analyses run and seed counts written to `protocol.yaml`
+- [ ] `prereg-v8` tagged before any outcome run
+- [ ] T2-T5 and the benchmark arms run at the declared seed counts
+- [ ] All 35 DeepRacer runs complete, or failures recorded in `deviations.yaml`
+- [ ] `python -m analysis.all` regenerates every result, including the revision audit
+- [ ] Each prediction in §8 marked confirmed, refuted, or not testable, with no post-hoc
+      endpoint changes
 - [ ] Preprint states which pre-declared outcome occurred, including outcomes refuting H_obs
 - [ ] Artifact reproduces every figure from committed configs and seeds
 
-Done is a stated verdict, not a confirmation. "The testbed shows no observability effect",
-"cell C fails to reproduce", and "no cell escapes" are all complete outcomes, and this
+Done is a stated verdict, not a confirmation. "The ceiling gate blocks", "C does not
+reproduce", "P does not escape" and "no cell escapes" are all complete outcomes, and this
 document says so before any of them has run.
 
 ## Assumptions
 
 - `[assumption]` Native x86 throughput on PACE ICE is materially higher than the 4–5 SPS
-  measured under Rosetta, but it is **unmeasured**. Cell walltimes, requeue counts and the
-  feasibility of 25 concurrent DeepRacer runs all depend on it. First task in the plan.
+  measured under Rosetta, but it is **unmeasured**. At 24.5M simulator steps across 35 runs,
+  cell walltimes, requeue counts and whether the array finishes on schedule all depend on it.
+  The ICE probe measures it.
 - `[assumption]` ICE's concurrent-job cap and per-job memory allow enough simultaneous
   simulator instances for seeds to run in parallel. Not yet checked against `qlimits`.
+- `[assumption]` The testbed, benchmark and protocol/analysis work will follow the layouts
+  sketched in §5 (`testbed/` extensions, `benchmarks/`, `protocol/`, `results/`,
+  `analysis/all.py`). The spec names `protocol/`, `results/` and `analysis.all`; the phase plans
+  for the testbed, benchmarks and analysis (plans 2-4) are not yet written, so the module
+  layout under them is inferred.
 - `[assumption]` `README.md` is the report of record for Part I/II results. It is not a
   planning document and is not stamped.
 - `[assumption]` `docs/report.pdf` has not been read; the description of what it claimed comes
@@ -724,7 +915,12 @@ document says so before any of them has run.
 *Resolved since v1:* that no ablation cell had completed was an `[assumption]` inferred from
 `evaluations/`; it is now `[observed]` against the full `runs/` listing.
 
-*Resolved since v2:* whether the testbed grid had run was `[expected]` (§8's design existed,
-nothing had executed); it is now `[observed]` — 170 runs completed at `deepracer/sweeps/` —
-but the completed grid turned out to be void as evidence about H_obs (§12), which is itself
-the headline finding this sync exists to record.
+*Resolved since v2:* whether the testbed grid had run was `[expected]`; it is now `[observed]`
+— 170 runs completed, preserved at `deepracer/sweeps/void-revision5/` — and void as evidence
+about H_obs.
+
+*Resolved since v3:* v3 listed `analysis/phase2_testbed_results.py` and
+`analysis/phase3_ablation_results.py` as the analysis entry points and `slurm/` as the array
+directory; the repository has `phase2_testbed_results.py` and `phase2_ablation_results.py`, and
+Revision 8 replaces all per-phase scripts for results with `python -m analysis.all` and
+`slurm/` with `pace/`.
