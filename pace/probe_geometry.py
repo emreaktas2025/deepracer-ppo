@@ -1,9 +1,11 @@
 """
 Scripted DeepRacer episodes that record the car's pose every step, for the
 geometry measurement (Revision 8 spec §6). Run inside a live simulator
-session (pace/run_geometry_probe.sh). For each speed tier it drives the
-largest left-steer action and the straight action, 3 episodes each, until
-off-track or MAX_STEPS.
+session (pace/run_geometry_probe.sh). It drives every action in
+configs/agent_params.json (all 15: every steering angle of every speed tier),
+3 episodes each, until off-track or MAX_STEPS. analysis/probe_geometry.py
+turns the poses into a turning radius per action and the distance per step;
+its dt_s is derived from that distance and the commanded speed, not measured.
 
     python ../pace/probe_geometry.py --out geometry.csv [--max-steps 200]
 """
@@ -24,15 +26,9 @@ COLS = ['action', 'speed_cmd', 'steer_cmd', 'rep', 't', 'x', 'y', 'heading',
 
 
 def probe_actions(agent_params: Path) -> list[tuple[int, float, float]]:
+    """Every action, in action-index order: (index, speed, steering_angle)."""
     space = json.loads(agent_params.read_text())['action_space']
-    chosen = []
-    for speed in sorted({a['speed'] for a in space}):
-        tier = [(i, a) for i, a in enumerate(space) if a['speed'] == speed]
-        left = max(tier, key=lambda ia: ia[1]['steering_angle'])
-        straight = min(tier, key=lambda ia: abs(ia[1]['steering_angle']))
-        for i, a in (left, straight):
-            chosen.append((i, float(a['speed']), float(a['steering_angle'])))
-    return chosen
+    return [(i, float(a['speed']), float(a['steering_angle'])) for i, a in enumerate(space)]
 
 
 def main() -> None:
