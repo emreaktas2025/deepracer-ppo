@@ -101,6 +101,22 @@ Revision 8's gate (§4.2) covers the policy class: it computes each observation 
 achievable ceiling before anything trains. Trained-agent checks (§4.3) remain as a separate
 learnability gate.
 
+### 0.6 Pre-freeze amendments (2026-09-28)
+
+Made while planning the implementation, before `prereg-v8` and before any instrument or outcome
+data existed. Each replaces text that could not be implemented as written.
+
+| where | was | now | why |
+|---|---|---|---|
+| §4.2 item 1 | exact DP over (position, speed) per track | **speed-envelope reference**: the braking-feasibility envelope (max speed from which full braking never exceeds a downstream corner limit) plus the greedy fastest-admissible-tier policy, best of safety margins {0,1,2,3}·σ, averaged over 16 noise draws per track | exact DP over (t, x, v) is ~10⁹ states per track × 1,024 tracks × 12 configurations. The envelope method is the standard minimum-time construction. It is checked by requiring that no best-found class policy beats it by more than 2% (reported with the gate) |
+| §4.2 item 2 | cross-entropy method, ≥100× PPO's steps | **vectorised PPO** (1,024 environments, 100M steps ≥ 25× the largest production budget, 2 optimiser seeds; the ceiling is the max over seeds and over sampled/greedy action selection), evaluated on 1,024 held-out tracks | CEM over ~10³-parameter policies is too weak and would *underestimate* the blind ceiling, biasing G1 toward a false pass. The optimiser's adequacy is shown by the same optimiser clearing G2 and G3 on the neighbouring classes |
+| §4.1 | ray values unspecified | rays report curvature × `ray_scale` = 0.1 | raw corner curvatures reach ~32, which saturates tanh inputs |
+| §4.1 | "long enough never to finish" | `length = ceil(1.2 · max_episode_steps) + num_rays + 2` | the smallest length the fastest car cannot finish |
+| §4.1 | T4: "the rest stay random" | corners before the severe corner have limits drawn from [0.80, 1.15], after it from the full range | makes "first severe corner" well defined |
+| §4.1 | distance | the credited distance excludes the crashing step's movement (the delta reward is 0 on that step) | endpoint = return |
+| §4.5 | "Holm-adjusted α" | α = 0.05 / 5, the largest testbed family (T3) | makes the power calculation reproducible |
+| §4.4 T5 | "ceiling gap" | gap = ordered-k4 ceiling − blind-k1 ceiling at that inertia, computed for the adopted configuration | names the two classes |
+
 ---
 
 ## 1. Hypotheses
@@ -178,14 +194,9 @@ episode length are descriptive only.
 
 For each candidate configuration:
 
-1. **Full-information optimum:** exact dynamic programming over (position, speed), with speed
-   discretised at ≤ 0.005 m/s, per track, on 200 sampled tracks. For each track this is the
-   best achievable distance and the denominator of the endpoint. Process noise is handled by
-   expectation over the noise distribution.
+1. **Full-information optimum:** the speed-envelope reference of §0.6, per track, on 1,024 held-out tracks. For each track this is the best achievable distance and the denominator of the endpoint.
 2. **Observation-class ceilings:** for blind k=1, repeated k=4, shuffled k=4, ordered k∈{2,3,4}
-   and sighted k=1, the best stationary stochastic policy found by the cross-entropy method.
-   The policy is a small MLP over that class's observation, with ≥ 100× the environment steps
-   PPO receives. These are **best-found lower bounds**, and are reported as such.
+   and sighted k=1, the best stochastic policy found by the vectorised PPO optimiser of §0.6. These are **best-found lower bounds**, and are reported as such.
 3. **Information measure:** speed-decoding R² for each class, as in §0.3.
 
 **Pass criteria (all must hold):**
