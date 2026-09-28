@@ -40,6 +40,27 @@ def test_apptainer_start_uses_the_job_identity_and_skips_the_build(tmp_path):
     assert '--cpus=4' in run and '--memory=8g' in run
 
 
+def test_apptainer_start_flags_off_still_rebuilds_even_if_a_default_sif_exists(tmp_path):
+    # Regression guard: with DR_SIF unset, the on-disk cache at the default
+    # $SCRATCH_DIR/$image.sif path must NOT be trusted. On a non-PACE host
+    # SCRATCH_DIR is $PWD, which subprocess sets to ROOT (deepracer), so a
+    # stale/pre-existing image there must not be reused, matching the
+    # original (always rebuild) behaviour when no DR_* variable is set.
+    log = _stub(tmp_path, 'apptainer')
+    default_sif = ROOT / 'deepracer.sif'
+    assert not default_sif.exists()
+    default_sif.write_text('stale')
+    try:
+        env = _env(tmp_path)
+        subprocess.run(['bash', 'scripts/start_deepracer.sh'], cwd=ROOT, env=env, check=True,
+                       capture_output=True)
+        calls = log.read_text()
+        assert 'pull' in calls and 'build' in calls
+    finally:
+        default_sif.unlink(missing_ok=True)
+        (ROOT / 'deepracer_base.sif').unlink(missing_ok=True)
+
+
 def test_apptainer_stop_targets_the_job_instance(tmp_path):
     log = _stub(tmp_path, 'apptainer')
     env = _env(tmp_path, DR_INSTANCE='deepracer_4412007_3')
