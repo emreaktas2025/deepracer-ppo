@@ -9,6 +9,13 @@ INDEX="${1:?usage: run_cell.sh INDEX}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${PY:?set PY to the deepracer env python}"
 cd "$REPO/deepracer"
+# On ICE (Apptainer) the image must already exist, or start_deepracer.sh would
+# pull and build it in every task at once (checked from deepracer/, where
+# start_deepracer.sh resolves it). The local Docker smoke run has no SIF.
+if command -v apptainer >/dev/null 2>&1; then
+    : "${DR_SIF:?set DR_SIF to the image built by pace/build_sif.sh}"
+    [ -f "$DR_SIF" ] || { echo "DR_SIF=$DR_SIF does not exist; build it once first: DR_SIF=$DR_SIF bash pace/build_sif.sh" >&2; exit 1; }
+fi
 
 eval "$("$PY" ../pace/manifest.py --index "$INDEX")"
 STEPS="${STEPS:-$BUDGET}"
