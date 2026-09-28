@@ -111,13 +111,21 @@ def _cpu_model() -> str:
     return platform.processor() or platform.machine()
 
 
+def check_manifest_hash(path: str | Path, config: dict) -> None:
+    """Refuse a config whose hash differs from an existing manifest's."""
+    path = Path(path)
+    if path.exists():
+        h, saved = config_hash(config), json.loads(path.read_text())['config_hash']
+        if saved != h:
+            raise RuntimeError(f"manifest config_hash {saved} != current {h}")
+
+
 def start_session(path: str | Path, config: dict, start_step: int) -> None:
     path = Path(path)
     h = config_hash(config)
+    check_manifest_hash(path, config)
     if path.exists():
         data = json.loads(path.read_text())
-        if data['config_hash'] != h:
-            raise RuntimeError(f"manifest config_hash {data['config_hash']} != current {h}")
     else:
         data = {'config': config, 'config_hash': h, 'sessions': [], 'completed': False}
     data['sessions'].append({

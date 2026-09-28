@@ -145,3 +145,50 @@ def test_a_failed_checkpoint_save_keeps_the_previous_file(run_module, tmp_path, 
     monkeypatch.setattr(run_module.torch, 'save', real_save)
     assert torch.load(path, weights_only=False) == {'update': 1}
     assert [p.name for p in tmp_path.iterdir()] == ['ppo_agent_full.pt']
+
+
+def test_a_session_that_died_before_its_first_checkpoint_does_not_block_retries(
+        run_module, tmp_path, monkeypatch):
+    # I3: run_cell.sh omits --resume when there is no full checkpoint, so the
+    # retry is a fresh run that meets the dead session's episodes.csv.
+    real_step = FakeDeepRacer.step
+    calls = {'n': 0}
+
+    def step_then_crash(self, action):
+        calls['n'] += 1
+        if calls['n'] == 25:                    # update 2; rows at steps 7, 14, 21
+            raise RuntimeError('sim died')
+        return real_step(self, action)
+
+    monkeypatch.setattr(FakeDeepRacer, 'step', step_then_crash)
+    with pytest.raises(RuntimeError, match='sim died'):
+        run_module.run(dict(SMALL), run_dir=str(tmp_path))
+    (tmp_path / 'checkpoints' / 'ppo_agent_full.pt').unlink()   # crash before the first save
+    monkeypatch.setattr(FakeDeepRacer, 'step', real_step)
+
+    run_module.run(dict(SMALL), run_dir=str(tmp_path))
+
+    (aborted,) = tmp_path.glob('episodes.csv.aborted-*')
+    assert [r['global_step'] for r in csv.DictReader(open(aborted))] == ['7', '14', '21']
+    rows = list(csv.DictReader(open(tmp_path / 'episodes.csv')))
+    assert [r['global_step'] for r in rows] == ['7', '14', '21', '28']
+    m = json.loads((tmp_path / 'manifest.json').read_text())
+    assert len(m['sessions']) == 2 and m['completed'] is True
+
+
+def test_a_fresh_run_over_a_checkpointed_run_dir_is_still_refused(run_module, tmp_path):
+    # the set-aside is only for a session that never checkpointed
+    run_module.run(dict(SMALL), run_dir=str(tmp_path))
+    with pytest.raises(FileExistsError):
+        run_module.run(dict(SMALL), run_dir=str(tmp_path))
+    assert not list(tmp_path.glob('episodes.csv.aborted-*'))
+
+
+def test_a_retry_as_a_different_cell_is_refused_before_touching_the_run_dir(
+        run_module, tmp_path):
+    run_module.run(dict(SMALL), run_dir=str(tmp_path))
+    (tmp_path / 'checkpoints' / 'ppo_agent_full.pt').unlink()
+    with pytest.raises(RuntimeError, match='config_hash'):
+        run_module.run(dict(SMALL, reward='v2'), run_dir=str(tmp_path))
+    assert (tmp_path / 'episodes.csv').exists()
+    assert not list(tmp_path.glob('episodes.csv.aborted-*'))

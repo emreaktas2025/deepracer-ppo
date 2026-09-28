@@ -27,7 +27,7 @@ from torch.utils.tensorboard import SummaryWriter
 from src.agents import PPOAgent
 from src.ppo_core import PPOConfig, compute_gae, ppo_update
 from src.run_config import check_resume_compat, done_after_reset, select_reward
-from src.run_record import EpisodeLog, record_progress, start_session
+from src.run_record import EpisodeLog, check_manifest_hash, record_progress, start_session
 from src.transforms import FrameStack, NUM_FRAMES, STACK_MODE
 from src.utils import device, set_seed, make_environment, lap_time
 
@@ -79,6 +79,20 @@ def _atomic_torch_save(obj, path: str) -> None:
         except OSError:
             pass
         raise
+
+
+def _set_aside_aborted_episodes(episodes_path: str) -> str:
+    """Rename episodes.csv to episodes.csv.aborted-<UTC timestamp>, never
+    overwriting an earlier set-aside file."""
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    target = f'{episodes_path}.aborted-{stamp}'
+    n = 1
+    while os.path.exists(target):
+        target = f'{episodes_path}.aborted-{stamp}.{n}'
+        n += 1
+    os.rename(episodes_path, target)
+    logger.warning(f'No full checkpoint: moved the aborted session\'s {episodes_path} → {target}')
+    return target
 
 
 def tensor(x, dtype=torch.float, dev=DEVICE):
@@ -226,7 +240,17 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
         # it under the config hash, so a resume under a different value is
         # refused by start_session. Not a checkpoint/CELL_CONFIG_KEYS field.
         manifest_config['racing_line_world'] = os.environ.get('WORLD_NAME') or None
-        episode_log = EpisodeLog(os.path.join(run_dir, 'episodes.csv'),
+        episodes_path = os.path.join(run_dir, 'episodes.csv')
+        if (resume_state is None and os.path.exists(episodes_path)
+                and not os.path.exists(full_ckpt_path)):
+            # A session that died before its first full checkpoint: run_cell.sh
+            # retries without --resume, so set its episodes aside (never
+            # delete them) and start fresh. start_session then appends to the
+            # same manifest, whose config-hash refusal is checked first so a
+            # refused retry leaves the run dir untouched.
+            check_manifest_hash(os.path.join(run_dir, 'manifest.json'), manifest_config)
+            _set_aside_aborted_episodes(episodes_path)
+        episode_log = EpisodeLog(episodes_path,
                                  resume_from_step=global_step if resume_state is not None else None)
         start_session(os.path.join(run_dir, 'manifest.json'), manifest_config,
                       start_step=global_step)
