@@ -1,0 +1,101 @@
+"""
+Raw, analysis-facing records for one DeepRacer run (Revision 8 spec §7.5).
+
+The analysis reads only these files, never TensorBoard:
+  episodes.csv   one row per finished episode
+  manifest.json  the cell config, its hash, and one entry per session
+"""
+from __future__ import annotations
+
+import csv
+import datetime
+import hashlib
+import json
+import os
+import platform
+import socket
+import subprocess
+from pathlib import Path
+
+EPISODE_FIELDS: tuple[str, ...] = (
+    'global_step', 'update', 'length', 'ret', 'progress',
+    'terminated', 'truncated', 'is_offtrack',
+)
+
+
+def config_hash(config: dict) -> str:
+    """The cell identity used by the protocol (Plan 4 calls this too)."""
+    return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
+
+
+class EpisodeLog:
+    def __init__(self, path: str | Path, resume_from_step: int | None):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if resume_from_step is None:
+            if self.path.exists():
+                raise FileExistsError(f'{self.path} exists; a fresh run needs an empty run dir')
+            kept: list[dict] = []
+        else:
+            kept = []
+            if self.path.exists():
+                with open(self.path, newline='') as f:
+                    kept = [r for r in csv.DictReader(f)
+                            if int(r['global_step']) <= resume_from_step]
+        self._f = open(self.path, 'w', newline='')
+        self._w = csv.DictWriter(self._f, fieldnames=EPISODE_FIELDS)
+        self._w.writeheader()
+        for r in kept:
+            self._w.writerow(r)
+        self._f.flush()
+
+    def append(self, **row) -> None:
+        self._w.writerow({k: row[k] for k in EPISODE_FIELDS})
+        self._f.flush()
+
+    def close(self) -> None:
+        self._f.close()
+
+
+def _git_sha() -> str:
+    try:
+        return subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except Exception:
+        return 'unknown'
+
+
+def _cpu_model() -> str:
+    try:
+        for line in Path('/proc/cpuinfo').read_text().splitlines():
+            if line.startswith('model name'):
+                return line.split(':', 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def start_session(path: str | Path, config: dict, start_step: int) -> None:
+    path = Path(path)
+    h = config_hash(config)
+    if path.exists():
+        data = json.loads(path.read_text())
+        if data['config_hash'] != h:
+            raise RuntimeError(f"manifest config_hash {data['config_hash']} != current {h}")
+    else:
+        data = {'config': config, 'config_hash': h, 'sessions': [], 'completed': False}
+    data['sessions'].append({
+        'start_step': start_step, 'last_step': start_step, 'sps': None,
+        'host': socket.gethostname(), 'cpu': _cpu_model(), 'git_sha': _git_sha(),
+        'slurm_job': os.environ.get('SLURM_JOB_ID'),
+        'started_at': datetime.datetime.now().isoformat(timespec='seconds'),
+    })
+    path.write_text(json.dumps(data, indent=2))
+
+
+def record_progress(path: str | Path, global_step: int, sps: float, completed: bool = False) -> None:
+    path = Path(path)
+    data = json.loads(path.read_text())
+    data['sessions'][-1].update(last_step=global_step, sps=sps)
+    data['completed'] = bool(completed)
+    path.write_text(json.dumps(data, indent=2))

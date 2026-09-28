@@ -25,12 +25,15 @@ from torch.utils.tensorboard import SummaryWriter
 
 from src.agents import PPOAgent
 from src.ppo_core import PPOConfig, compute_gae, ppo_update
-from src.transforms import FrameStack
+from src.run_config import check_resume_compat, done_after_reset, select_reward
+from src.run_record import EpisodeLog, record_progress, start_session
+from src.transforms import FrameStack, NUM_FRAMES, STACK_MODE
 from src.utils import device, set_seed, make_environment, lap_time
 
 DEVICE = device()
 HYPER_PARAMS_PATH: str = 'configs/hyper_params.yaml'
-ENV_PARAMS_PATH: str = 'configs/environment_params.yaml'
+ENV_PARAMS_PATH: str = os.path.join(os.environ.get('DR_CONFIGS_DIR', 'configs'),
+                                    'environment_params.yaml')
 
 
 def _current_world_name() -> str:
@@ -38,7 +41,7 @@ def _current_world_name() -> str:
         return yaml.safe_load(f).get('WORLD_NAME', 'reInvent2019_wide')
 
 
-def _recover_sim(old_env, environment_name: str):
+def _recover_sim(old_env, environment_name: str, env_kwargs: dict):
     """Restart the sim container and rebuild the gym env after a zmq timeout."""
     world_name = _current_world_name()
     logger.warning(
@@ -52,7 +55,7 @@ def _recover_sim(old_env, environment_name: str):
         ['bash', 'scripts/restart_deepracer.sh', '-W', world_name],
         check=True,
     )
-    env = make_environment(environment_name)
+    env = make_environment(environment_name, **env_kwargs)
     obs, info = env.reset()
     return env, obs, info
 
@@ -61,14 +64,26 @@ def tensor(x, dtype=torch.float, dev=DEVICE):
     return torch.tensor(x, dtype=dtype, device=dev)
 
 
-def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
+def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
+        run_dir: str = None):
     with open(HYPER_PARAMS_PATH, 'r') as f:
         default_hparams = yaml.safe_load(f)
     final_hparams = default_hparams.copy()
     final_hparams.update(hparams)
+    final_hparams.setdefault('reward', None)        # None = the package default (v2)
+    final_hparams.setdefault('fix_dones', False)
     args = munchify(final_hparams)
 
-    ckpt_dir = f'checkpoints/{args.experiment_name}'
+    # run_dir (Revision 8): every output of this run under one directory, so
+    # concurrent array tasks never share a path. Without it, legacy paths.
+    if run_dir is not None:
+        ckpt_dir = os.path.join(run_dir, 'checkpoints')
+        tb_root = os.path.join(run_dir, 'tb')
+        final_path = os.path.join(run_dir, 'final_model.pt')
+    else:
+        ckpt_dir = f'checkpoints/{args.experiment_name}'
+        tb_root = 'runs'
+        final_path = None
     full_ckpt_path = os.path.join(ckpt_dir, 'ppo_agent_full.pt')
 
     # Full-state resume: restores agent, optimizer, step counters, and the LR
@@ -92,7 +107,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
             f"{args.environment}__{args.experiment_name}"
             f"__{args.seed}__{int(time.time())}"
         )
-    writer = SummaryWriter(f"runs/{run_name}")
+    writer = SummaryWriter(os.path.join(tb_root, run_name))
     writer.add_text(
         'hyperparameters',
         "|param|value|\n|-|-|\n"
@@ -105,10 +120,21 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
     seed_offset = resume_state['update'] if resume_state is not None else 0
     set_seed(args.seed + seed_offset)
 
-    env = make_environment(args.environment)
+    env_kwargs = {}
+    if args.reward is not None:
+        env_kwargs['reward_function'] = select_reward(args.reward)
+    if os.environ.get('DR_GYM_PORT'):
+        env_kwargs['port'] = int(os.environ['DR_GYM_PORT'])
+    env = make_environment(args.environment, seed=int(args.seed), **env_kwargs)
     frame_stack = FrameStack()
     obs_dim = frame_stack.stacked_dim
     n_actions = env.action_space.n
+
+    cell_config = {
+        'obs_dim': obs_dim, 'total_timesteps': int(args.total_timesteps),
+        'seed': int(args.seed), 'reward': args.reward, 'stack_mode': STACK_MODE,
+        'num_frames': NUM_FRAMES, 'fix_dones': bool(args.fix_dones),
+    }
 
     agent = PPOAgent(obs_dim=obs_dim, n_actions=n_actions).to(DEVICE)
     if pretrained_path is not None:
@@ -132,19 +158,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
     global_step  = 0
     start_update = 1
     if resume_state is not None:
-        if resume_state['obs_dim'] != obs_dim:
-            raise RuntimeError(
-                f"--resume: checkpoint obs_dim={resume_state['obs_dim']} != "
-                f"current obs_dim={obs_dim}. DR_NUM_FRAMES mismatch between "
-                f"sessions?"
-            )
-        if resume_state['total_timesteps'] != int(args.total_timesteps):
-            raise RuntimeError(
-                f"--resume: checkpoint total_timesteps="
-                f"{resume_state['total_timesteps']} != current "
-                f"{int(args.total_timesteps)}; the LR anneal schedule would "
-                f"change mid-run. Pass the same --steps as the original session."
-            )
+        check_resume_compat(resume_state, cell_config)
         agent.load_state_dict(resume_state['agent'])
         optimizer.load_state_dict(resume_state['optimizer'])
         global_step  = resume_state['global_step']
@@ -180,6 +194,17 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
     session_start_step = global_step   # SPS is measured per session, not per run
     num_updates  = total_timesteps // num_steps
 
+    episode_log = None
+    if run_dir is not None:
+        manifest_config = dict(cell_config, **{k: args[k] for k in (
+            'learning_rate', 'ent_coef', 'gamma', 'gae_lambda', 'clip_coef',
+            'num_steps', 'num_epochs', 'minibatch_size', 'vf_coef',
+            'max_grad_norm', 'anneal_lr')})
+        episode_log = EpisodeLog(os.path.join(run_dir, 'episodes.csv'),
+                                 resume_from_step=global_step if resume_state is not None else None)
+        start_session(os.path.join(run_dir, 'manifest.json'), manifest_config,
+                      start_step=global_step)
+
     try:
         observation, info = env.reset()
     except zmq.error.Again:
@@ -188,7 +213,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
             'waiting 5s, restarting sim, retrying reset.'
         )
         time.sleep(5)
-        env, observation, info = _recover_sim(env, args.environment)
+        env, observation, info = _recover_sim(env, args.environment, env_kwargs)
     next_obs  = tensor(frame_stack.reset(observation))
     next_done = tensor(0.0)
 
@@ -204,11 +229,14 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
             raise KeyboardInterrupt
         stop_requested['flag'] = True
         logger.warning(
-            'SIGINT — finishing current update, then saving full checkpoint '
-            'and stopping. Ctrl+C again to force-quit.'
+            f'Stop signal ({signum}) — finishing current update, then saving '
+            f'full checkpoint and stopping. Ctrl+C again to force-quit.'
         )
 
+    prev_int  = signal.getsignal(signal.SIGINT)
+    prev_usr1 = signal.getsignal(signal.SIGUSR1)
     signal.signal(signal.SIGINT, _on_sigint)
+    signal.signal(signal.SIGUSR1, _on_sigint)
 
     def _save_full_checkpoint():
         os.makedirs(ckpt_dir, exist_ok=True)
@@ -223,143 +251,172 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False):
             'total_timesteps': total_timesteps,
             'seed': int(args.seed),
             'experiment_name': args.experiment_name,
+            **{k: cell_config[k] for k in ('reward', 'stack_mode', 'num_frames', 'fix_dones')},
         }, full_ckpt_path)
         logger.info(f'Full checkpoint saved → {full_ckpt_path}')
 
     update = start_update - 1   # defined for the helper if the loop never runs
 
-    for update in range(start_update, num_updates + 1):
+    try:
+        for update in range(start_update, num_updates + 1):
 
-        if args.anneal_lr:
-            frac = 1.0 - (update - 1.0) / num_updates
-            optimizer.param_groups[0]['lr'] = frac * args.learning_rate
+            if args.anneal_lr:
+                frac = 1.0 - (update - 1.0) / num_updates
+                optimizer.param_groups[0]['lr'] = frac * args.learning_rate
 
-        for step in range(num_steps):
-            global_step += 1
-            obs_buf[step]  = next_obs
-            done_buf[step] = next_done
+            for step in range(num_steps):
+                global_step += 1
+                obs_buf[step]  = next_obs
+                done_buf[step] = next_done
 
-            with torch.no_grad():
-                action, logp, _, value = agent.get_action_and_value(
-                    next_obs.unsqueeze(0)
-                )
-            act_buf[step]  = action
-            logp_buf[step] = logp
-            val_buf[step]  = value.squeeze()
+                with torch.no_grad():
+                    action, logp, _, value = agent.get_action_and_value(
+                        next_obs.unsqueeze(0)
+                    )
+                act_buf[step]  = action
+                logp_buf[step] = logp
+                val_buf[step]  = value.squeeze()
 
-            zmq_recovered = False
-            try:
-                obs_np, reward, terminated, truncated, info = env.step(
-                    action.item()
-                )
-            except zmq.error.Again:
-                logger.warning(
-                    f'zmq.error.Again at step={global_step}; '
-                    f'waiting 5s and restarting sim.'
-                )
-                time.sleep(5)
-                env, obs_np, info = _recover_sim(env, args.environment)
-                reward = 0.0
-                terminated = False
-                truncated = False
-                zmq_recovered = True
-            rew_buf[step] = tensor(reward)
-            if zmq_recovered:
-                next_obs = tensor(frame_stack.reset(obs_np))
-            else:
-                next_obs = tensor(frame_stack.step(obs_np))
-            next_done = tensor(1.0 if zmq_recovered else float(terminated or truncated))
-
-            if not zmq_recovered and (terminated or truncated):
-                ep_ret    = info['episode']['r']
-                ep_len    = info['episode']['l']
-                ep_prog   = info['reward_params']['progress']
-                ep_lap    = lap_time(info)
-                elapsed   = str(datetime.timedelta(
-                    seconds=round(time.time() - start_time)
-                ))
-
-                logger.info(
-                    f"update={update}  step={global_step}"
-                    f"  return={ep_ret:.1f}  progress={ep_prog:.1f}%"
-                    f"  lap={ep_lap}  elapsed={elapsed}"
-                )
-
-                writer.add_scalar('charts/episodic_return',   ep_ret,  global_step)
-                writer.add_scalar('charts/episodic_length',   ep_len,  global_step)
-                writer.add_scalar('charts/progress',          ep_prog, global_step)
-                if not np.isnan(ep_lap):
-                    writer.add_scalar('charts/lap_time',      ep_lap,  global_step)
-
-                best_progress = max(best_progress, ep_prog)
+                zmq_recovered = False
                 try:
-                    observation, info = env.reset()
+                    obs_np, reward, terminated, truncated, info = env.step(
+                        action.item()
+                    )
                 except zmq.error.Again:
                     logger.warning(
-                        f'zmq.error.Again on env.reset() at step={global_step}; '
-                        f'waiting 5s, restarting sim, retrying reset.'
+                        f'zmq.error.Again at step={global_step}; '
+                        f'waiting 5s and restarting sim.'
                     )
                     time.sleep(5)
-                    env, observation, info = _recover_sim(env, args.environment)
-                next_obs  = tensor(frame_stack.reset(observation))
-                next_done = tensor(0.0)
+                    env, obs_np, info = _recover_sim(env, args.environment, env_kwargs)
+                    reward = 0.0
+                    terminated = False
+                    truncated = False
+                    zmq_recovered = True
+                rew_buf[step] = tensor(reward)
+                if zmq_recovered:
+                    next_obs = tensor(frame_stack.reset(obs_np))
+                else:
+                    next_obs = tensor(frame_stack.step(obs_np))
+                next_done = tensor(1.0 if zmq_recovered else float(terminated or truncated))
 
-        with torch.no_grad():
-            last_value = agent.get_value(next_obs.unsqueeze(0)).squeeze()
-        advantages, returns = compute_gae(
-            rewards=rew_buf, values=val_buf, dones=done_buf,
-            last_value=last_value, last_done=next_done,
-            gamma=gamma, gae_lambda=gae_lambda,
-        )
-        stats = ppo_update(
-            agent, optimizer,
-            batch={
-                'obs': obs_buf, 'actions': act_buf, 'logprobs': logp_buf,
-                'advantages': advantages, 'returns': returns, 'values': val_buf,
-            },
-            cfg=PPOConfig(
-                clip_coef=clip_coef, ent_coef=ent_coef, vf_coef=vf_coef,
-                max_grad_norm=max_grad_norm, num_epochs=num_epochs,
-                minibatch_size=minibatch_size,
-            ),
-        )
-        for key, value in stats.items():
-            writer.add_scalar(f'losses/{key}', value, global_step)
-        writer.add_scalar('charts/learning_rate',
-                          optimizer.param_groups[0]['lr'],             global_step)
+                if not zmq_recovered and (terminated or truncated):
+                    ep_ret    = info['episode']['r']
+                    ep_len    = info['episode']['l']
+                    ep_prog   = info['reward_params']['progress']
+                    ep_lap    = lap_time(info)
+                    elapsed   = str(datetime.timedelta(
+                        seconds=round(time.time() - start_time)
+                    ))
 
-        sps = int(
-            (global_step - session_start_step)
-            / max(time.time() - start_time, 1e-9)
-        )
-        writer.add_scalar('charts/SPS', sps, global_step)
+                    logger.info(
+                        f"update={update}  step={global_step}"
+                        f"  return={ep_ret:.1f}  progress={ep_prog:.1f}%"
+                        f"  lap={ep_lap}  elapsed={elapsed}"
+                    )
 
-        if update % args.save_every == 0 or update == num_updates:
-            os.makedirs(ckpt_dir, exist_ok=True)
-            ckpt_path = f'{ckpt_dir}/{agent.name}_step{global_step}.pt'
-            torch.save(agent.state_dict(), ckpt_path)
-            logger.info(f'Checkpoint saved → {ckpt_path}')
-            _save_full_checkpoint()
+                    writer.add_scalar('charts/episodic_return',   ep_ret,  global_step)
+                    writer.add_scalar('charts/episodic_length',   ep_len,  global_step)
+                    writer.add_scalar('charts/progress',          ep_prog, global_step)
+                    if not np.isnan(ep_lap):
+                        writer.add_scalar('charts/lap_time',      ep_lap,  global_step)
 
-        if stop_requested['flag']:
-            _save_full_checkpoint()
-            logger.warning(
-                f'Stopped at update={update} global_step={global_step}. '
-                f'Resume with: python -m src.run --experiment '
-                f'{args.experiment_name} --steps {total_timesteps} --resume'
+                    if episode_log is not None:
+                        episode_log.append(
+                            global_step=global_step, update=update, length=int(ep_len),
+                            ret=float(ep_ret), progress=float(ep_prog),
+                            terminated=bool(terminated), truncated=bool(truncated),
+                            is_offtrack=bool(info['reward_params'].get('is_offtrack', False)),
+                        )
+
+                    best_progress = max(best_progress, ep_prog)
+                    try:
+                        observation, info = env.reset()
+                    except zmq.error.Again:
+                        logger.warning(
+                            f'zmq.error.Again on env.reset() at step={global_step}; '
+                            f'waiting 5s, restarting sim, retrying reset.'
+                        )
+                        time.sleep(5)
+                        env, observation, info = _recover_sim(env, args.environment, env_kwargs)
+                    next_obs  = tensor(frame_stack.reset(observation))
+                    next_done = tensor(done_after_reset(bool(args.fix_dones)))
+
+            with torch.no_grad():
+                last_value = agent.get_value(next_obs.unsqueeze(0)).squeeze()
+            advantages, returns = compute_gae(
+                rewards=rew_buf, values=val_buf, dones=done_buf,
+                last_value=last_value, last_done=next_done,
+                gamma=gamma, gae_lambda=gae_lambda,
             )
-            break
+            stats = ppo_update(
+                agent, optimizer,
+                batch={
+                    'obs': obs_buf, 'actions': act_buf, 'logprobs': logp_buf,
+                    'advantages': advantages, 'returns': returns, 'values': val_buf,
+                },
+                cfg=PPOConfig(
+                    clip_coef=clip_coef, ent_coef=ent_coef, vf_coef=vf_coef,
+                    max_grad_norm=max_grad_norm, num_epochs=num_epochs,
+                    minibatch_size=minibatch_size,
+                ),
+            )
+            for key, value in stats.items():
+                writer.add_scalar(f'losses/{key}', value, global_step)
+            writer.add_scalar('charts/learning_rate',
+                              optimizer.param_groups[0]['lr'],             global_step)
 
-    # No post-loop full save needed: normal completion saves via the
-    # update == num_updates branch, and a requested stop saves in its block.
-    os.makedirs('models', exist_ok=True)
-    final_path = f'models/{agent.name}.pt'
-    torch.save(agent, final_path)
-    logger.info(f'Final model saved → {final_path}')
+            sps = int(
+                (global_step - session_start_step)
+                / max(time.time() - start_time, 1e-9)
+            )
+            writer.add_scalar('charts/SPS', sps, global_step)
 
-    env.close()
-    writer.close()
-    return agent
+            if update % args.save_every == 0 or update == num_updates:
+                os.makedirs(ckpt_dir, exist_ok=True)
+                ckpt_path = f'{ckpt_dir}/{agent.name}_step{global_step}.pt'
+                torch.save(agent.state_dict(), ckpt_path)
+                logger.info(f'Checkpoint saved → {ckpt_path}')
+                _save_full_checkpoint()
+                if run_dir is not None:
+                    record_progress(os.path.join(run_dir, 'manifest.json'), global_step, sps,
+                                    completed=(update == num_updates and not stop_requested['flag']))
+
+            if stop_requested['flag']:
+                _save_full_checkpoint()
+                if run_dir is not None:
+                    record_progress(os.path.join(run_dir, 'manifest.json'), global_step, sps,
+                                    completed=False)
+                logger.warning(
+                    f'Stopped at update={update} global_step={global_step}. '
+                    f'Resume with: python -m src.run --experiment '
+                    f'{args.experiment_name} --steps {total_timesteps} --resume'
+                )
+                break
+
+        # No post-loop full save needed: normal completion saves via the
+        # update == num_updates branch, and a requested stop saves in its block.
+        # Ruling: skip the final save only when run_dir is set and the loop was
+        # stopped by a signal; without run_dir, keep legacy behaviour exactly
+        # (a stopped run still saves models/{agent.name}.pt).
+        if not (run_dir is not None and stop_requested['flag']):
+            if final_path is not None:
+                save_path = final_path
+            else:
+                os.makedirs('models', exist_ok=True)
+                save_path = f'models/{agent.name}.pt'
+            torch.save(agent, save_path)
+            logger.info(f'Final model saved → {save_path}')
+
+        if episode_log is not None:
+            episode_log.close()
+
+        env.close()
+        writer.close()
+        return agent
+    finally:
+        signal.signal(signal.SIGINT, prev_int)
+        signal.signal(signal.SIGUSR1, prev_usr1)
 
 
 if __name__ == '__main__':
@@ -373,11 +430,19 @@ if __name__ == '__main__':
                         help='Continue this experiment from its full-state '
                              'checkpoint (optimizer, step count, and LR '
                              'schedule included)')
+    parser.add_argument('--seed', type=int, default=None)
+    parser.add_argument('--reward', choices=['v1', 'v2'], default=None)
+    parser.add_argument('--fix-dones', action='store_true',
+                        help='cell F: keep done=1 on the first obs of a new episode (finding I3)')
+    parser.add_argument('--run-dir', type=str, default=None)
     cli = parser.parse_args()
 
     overrides = {}
     if cli.experiment: overrides['experiment_name'] = cli.experiment
     if cli.lr:         overrides['learning_rate']   = cli.lr
     if cli.steps:      overrides['total_timesteps'] = cli.steps
+    if cli.seed is not None: overrides['seed'] = cli.seed
+    if cli.reward:           overrides['reward'] = cli.reward
+    if cli.fix_dones:        overrides['fix_dones'] = True
 
-    run(overrides, pretrained_path=cli.pretrained, resume=cli.resume)
+    run(overrides, pretrained_path=cli.pretrained, resume=cli.resume, run_dir=cli.run_dir)
