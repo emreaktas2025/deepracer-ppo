@@ -2,6 +2,9 @@
 
 **Date:** 2026-09-08 · **Status:** approved, pre-registration · **Revision 7** (2026-09-09)
 
+> **Superseded by Revision 8:** `docs/specs/2026-09-27-observability-study-rev8-design.md`.
+> This document is kept unedited below as the record of Revisions 1-7.
+
 > **Revision 2 changes the instrument after measuring that Revision 1's instrument could not
 > detect its own effect.** That is a move this study exists to be suspicious of, so what
 > changed, why, and on what evidence is recorded in §0 rather than folded silently into the
