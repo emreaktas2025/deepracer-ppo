@@ -7,7 +7,8 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${PY:?set PY}"
 cd "$REPO/deepracer"
 mkdir -p "$OUT"
-eval "$("$PY" ../pace/jobenv.py)"
+out=$("$PY" ../pace/jobenv.py)   # not eval "$(...)": that would ignore a failure under set -e
+eval "$out"
 export DR_CONFIGS_DIR="$OUT/configs"
 "$PY" ../pace/prepare_configs.py --dest "$DR_CONFIGS_DIR" --world reInvent2019_wide >/dev/null
 export DR_NUM_FRAMES=1 PYTHONPATH="packages${PYTHONPATH:+:$PYTHONPATH}"

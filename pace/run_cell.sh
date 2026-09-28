@@ -17,13 +17,17 @@ if command -v apptainer >/dev/null 2>&1; then
     [ -f "$DR_SIF" ] || { echo "DR_SIF=$DR_SIF does not exist; build it once first: DR_SIF=$DR_SIF bash pace/build_sif.sh" >&2; exit 1; }
 fi
 
-eval "$("$PY" ../pace/manifest.py --index "$INDEX")"
+# Capture first, then eval: `eval "$(cmd)"` ignores cmd's exit status, so a
+# failing manifest.py or jobenv.py would not abort under set -e.
+out=$("$PY" ../pace/manifest.py --index "$INDEX")
+eval "$out"
 STEPS="${STEPS:-$BUDGET}"
 RUN_ROOT="${DR_RUN_ROOT:-$HOME/scratch/deepracer-rev8}"
 RUN_DIR="$RUN_ROOT/${RUN_TAG:-cells}/${CELL}_seed${SEED}"
 mkdir -p "$RUN_DIR"
 
-eval "$("$PY" ../pace/jobenv.py)"
+out=$("$PY" ../pace/jobenv.py)
+eval "$out"
 export DR_CONFIGS_DIR="$RUN_DIR/configs"
 "$PY" ../pace/prepare_configs.py --dest "$DR_CONFIGS_DIR" --world "$WORLD" >/dev/null
 export DR_NUM_FRAMES="$NUM_FRAMES" DR_STACK_MODE="$STACK_MODE"
@@ -61,6 +65,9 @@ if [ "$COMPLETED" = "True" ]; then
     echo "=== completed"
 elif [ "$REQUEUE" = "1" ] && [ -n "${SLURM_JOB_ID:-}" ]; then
     echo "=== walltime: checkpointed, requeueing"
+    # Stop the sim now, not from the EXIT trap: the requeue kills this job, and
+    # could cut the instance stop short.
+    cleanup; trap - EXIT
     scontrol requeue "${SLURM_ARRAY_JOB_ID:-$SLURM_JOB_ID}${SLURM_ARRAY_TASK_ID:+_$SLURM_ARRAY_TASK_ID}"
 else
     echo "=== training exited without completing and without a walltime signal"
