@@ -74,7 +74,7 @@ class ListVecEnv:
             raw_next.append(o)
         raw_final, raw_next = np.stack(raw_final), np.stack(raw_next)
         if self.normalize:
-            self.obs_rms.update(raw_final)
+            self.obs_rms.update(raw_next)
             self.disc_ret = self.disc_ret * self.gamma + rew
             self.ret_rms.update(self.disc_ret)
             out_rew = np.clip(rew / np.sqrt(self.ret_rms.var + EPS), -CLIP, CLIP)
