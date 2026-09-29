@@ -1,0 +1,43 @@
+"""The revision audit as data (Revision 8 spec §3): one row per spec revision, from git plus a hand classification."""
+from __future__ import annotations
+
+import csv
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _git(*args) -> str:
+    return subprocess.run(['git', *args], capture_output=True, text=True, cwd=REPO).stdout.strip()
+
+
+def build(spec_paths, classification) -> list[dict]:
+    rows = []
+    for c in classification:
+        n = c['revision']
+        log = _git('log', '--reverse', '--format=%h %ad', '--date=short', '-S', f'Revision {n}',
+                   '--', *[str(p) for p in spec_paths])
+        first = log.splitlines()[0].split() if log else [None, None]
+        rows.append(dict(revision=n, date=first[1], commit=c.get('commit') or first[0],
+                         what_changed=c['summary'], outcome_data_seen=bool(c['outcome_data_seen']),
+                         kind=c['kind']))
+    return rows
+
+
+def main() -> None:
+    cls = yaml.safe_load((REPO / 'protocol' / 'revision_classification.yaml').read_text())
+    rows = build([REPO / 'docs/specs/2026-09-08-observability-plateau-study-design.md',
+                  REPO / 'docs/specs/2026-09-27-observability-study-rev8-design.md'], cls)
+    (REPO / 'results').mkdir(exist_ok=True)
+    with open(REPO / 'results' / 'revision_audit.csv', 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+    print(f'{len(rows)} revisions')
+
+
+if __name__ == '__main__':
+    main()
