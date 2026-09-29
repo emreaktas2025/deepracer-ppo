@@ -37,3 +37,33 @@ def test_dry_run_needs_no_guard(gate_file, monkeypatch, capsys):
     monkeypatch.setattr(bsweep, 'assert_preregistered', lambda: pytest.fail('guard on dry run'))
     bsweep.main(['--dry-run'])
     assert '140 runs' in capsys.readouterr().out
+
+
+def test_grid_refuses_a_gate_file_missing_an_env(tmp_path, monkeypatch):
+    (tmp_path / 'benchmark_gate.json').write_text(json.dumps({
+        'CartPole-v1': {'passed': True, 'dropped': False, 'variant_used': 'zoo'},
+        'Acrobot-v1': {'passed': True, 'dropped': False, 'variant_used': 'zoo'},
+    }))
+    monkeypatch.setattr(bsweep, 'RESULTS', tmp_path)
+    with pytest.raises(SystemExit, match='LunarLander-v3'):
+        bsweep.build_grid()
+
+
+def test_run_records_the_eval_return_descriptively(monkeypatch, tmp_path):
+    import torch
+
+    import benchmarks.train as bt
+    calls = []
+
+    def spy(name, arm, seed, **kw):
+        calls.append(kw)
+        return bt.BenchResult(episode_returns=[10.0, 20.0], episode_end_steps=[5, kw['total_timesteps']],
+                              global_steps=kw['total_timesteps'], eval_returns=[30.0, 50.0])
+
+    monkeypatch.setattr(bt, 'train_benchmark', spy)
+    monkeypatch.setattr(torch, 'set_num_threads', lambda n: None)
+    monkeypatch.setattr(bsweep, 'RAW', tmp_path)
+    rec = bsweep._run(('CartPole-v1', 'masked_k2', 0, 'zoo'))
+    assert calls[0]['eval_episodes'] == 50
+    assert rec['final_window_return'] == 20.0 and rec['eval_return'] == 40.0
+    assert rec['provenance']['eval_episodes'] == 50
