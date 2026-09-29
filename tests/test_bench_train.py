@@ -327,3 +327,38 @@ def test_train_benchmark_skips_evaluation_by_default():
     torch.set_num_threads(1)
     r = train_benchmark('CartPole-v1', 'full', seed=0, total_timesteps=512)
     assert r.eval_returns == []
+
+
+# --- time-out bootstrap: gamma * V(final_obs) only where truncated & ~terminated ---
+
+def test_bootstrap_timeouts_only_on_truncation_without_termination():
+    rew = torch.tensor([1.0, 1.0, 1.0, 1.0])
+    te = np.array([True, False, True, False])     # terminated, time-out, both, neither
+    tr = np.array([False, True, True, False])
+    values = np.array([100.0, 7.0, 100.0, 100.0], np.float32)
+    masks = []
+
+    def v_final_fn(mask):
+        masks.append(mask.copy())
+        return torch.tensor(values[mask])
+
+    out = bt.bootstrap_timeouts(rew, te, tr, v_final_fn, gamma=0.5)
+    assert torch.equal(out, torch.tensor([1.0, 1.0 + 0.5 * 7.0, 1.0, 1.0]))
+    assert len(masks) == 1 and masks[0].tolist() == [False, True, False, False]
+
+
+def test_bootstrap_timeouts_skips_the_value_call_without_timeouts():
+    rew = torch.tensor([1.0, 2.0])
+    out = bt.bootstrap_timeouts(rew, np.array([True, False]), np.array([True, False]),
+                                lambda m: pytest.fail('value queried without a time-out'), gamma=0.9)
+    assert torch.equal(out, torch.tensor([1.0, 2.0]))
+
+
+def test_gru_update_refuses_clipped_value_loss():
+    agent = GRUActorCritic(obs_dim=3, n_actions=2, hidden=4)
+    cfg = PPOConfig(clip_coef=0.2, ent_coef=0.0, vf_coef=0.5, max_grad_norm=0.5,
+                    num_epochs=1, minibatch_size=2, clip_value_loss=True)
+    buf = {'obs': torch.randn(2, 1, 3), 'actions': torch.zeros(2, 1, dtype=torch.long),
+           'logprobs': torch.zeros(2, 1), 'dones': torch.zeros(2, 1), 'hiddens': torch.zeros(2, 1, 4)}
+    with pytest.raises(AssertionError):
+        _gru_update(agent, torch.optim.Adam(agent.parameters()), buf, torch.zeros(2, 1), torch.zeros(2, 1), cfg)

@@ -75,6 +75,23 @@ def final_window_mean_return(result: BenchResult, total_timesteps: int, fraction
     return float(np.mean(window))
 
 
+def bootstrap_timeouts(rew: torch.Tensor, te: np.ndarray, tr: np.ndarray, v_final_fn, gamma: float) -> torch.Tensor:
+    """Add `gamma * V(final_obs)` to the reward of every env that timed out
+    (`truncated & ~terminated`) and to no other: a termination is a true end
+    (no bootstrap), and a step that is both terminated and truncated counts
+    as terminated. `v_final_fn(mask)` returns the values of the pre-reset
+    final observations of the envs selected by the boolean `mask`; it is only
+    called when at least one env timed out. Modifies `rew` in place and
+    returns it.
+    """
+    timeout = tr & ~te
+    if timeout.any():
+        with torch.no_grad():
+            v_final = v_final_fn(timeout).reshape(-1)
+        rew[torch.tensor(timeout)] += gamma * v_final
+    return rew
+
+
 def gru_segments(done_col: torch.Tensor) -> list[tuple[int, int]]:
     n = done_col.shape[0]
     starts = [0] + [t for t in range(1, n) if done_col[t] > 0.5]
@@ -159,6 +176,10 @@ def _gru_update(agent, optimizer, buf, adv, ret, cfg: PPOConfig) -> None:
     minibatching, rather than one full-batch step per epoch regardless of
     `minibatch_size`.
     """
+    # This path implements the unclipped value loss only (the zoo/SB3 default
+    # the benchmark tier uses); refuse a config that asks for clipping rather
+    # than silently ignoring it.
+    assert not cfg.clip_value_loss
     chunks = _gru_chunks(buf['dones'], cfg.minibatch_size)
     if not cfg.normalize_advantage_per_minibatch and adv.numel() > 1:
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
@@ -270,14 +291,11 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
                 else:
                     action, logp, _, value = agent.get_action_and_value(obs)
             nobs, rew, te, tr, final_obs, eps = vec.step(action.numpy())
-            rew = torch.tensor(rew, dtype=torch.float32)
-            timeout = tr & ~te
-            if timeout.any():
-                with torch.no_grad():
-                    fo = torch.tensor(final_obs[timeout])
-                    v_final = (agent.value_of(fo, new_hidden[:, torch.tensor(timeout)]) if gru
-                               else agent.get_value(fo)).reshape(-1)
-                rew[torch.tensor(timeout)] += z['gamma'] * v_final
+            rew = bootstrap_timeouts(
+                torch.tensor(rew, dtype=torch.float32), te, tr,
+                lambda m: (agent.value_of(torch.tensor(final_obs[m]), new_hidden[:, torch.tensor(m)]) if gru
+                           else agent.get_value(torch.tensor(final_obs[m]))),
+                z['gamma'])
             for k, v in (('obs', obs), ('actions', action), ('logprobs', logp), ('rewards', rew),
                          ('dones', next_done), ('values', value.reshape(-1))):
                 buf[k].append(v)
