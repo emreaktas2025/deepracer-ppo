@@ -1,0 +1,23 @@
+testbed:
+  T2: "k=2 > k=1 (superiority); k=3 and k=4 equivalent to k=2 within ±0.05"
+  T3: "repeated equivalent to k=1 within ±0.05; ordered k=4, sighted and GRU each > k=1; shuffled between k=1 and ordered k=4"
+  T4: "on crash episodes, regressing mean crash distance on corner position gives a slope in [0.8, 1.2]; not testable if blind crash rate < 5% in any arm"
+  T5: "the (k=4 − k=1) effect is present where the ceiling gap ≥ 0.10, equivalent to 0 within ±0.05 where the gap < 0.03, descriptive otherwise"
+benchmarks: "k=1 < full; k=2 and k=4 equivalent to full within ±0.05 normalised; repeated equivalent to k=1 within ±0.05; shuffled strictly between k=1 and ordered k=4"
+deepracer:
+  H_obs: "C plateaus; A and D escape and are equivalent; E does not escape; B shows at most a small effect; F does not escape"
+  H_reward: "B escapes; A does not"
+  H_capacity: "E escapes with A; D falls between C and A"
+  H_dones: "F escapes"
+  none: "no cell other than P escapes"
+  geometry: "cell C's IQM endpoint within ±20% of the registered procedure's predicted step"
+
+# Plan 4 Task 8 controller ruling 2: what the analysis code actually tests,
+# for each prediction clause above that is operationalised programmatically
+# rather than read off descriptively.
+operationalised:
+  H_obs_B: "B does not escape (cell-level escape rule)"
+  H_capacity_D: "stats.between(C, D, A) on per-seed endpoints"
+  D_equiv_A: "D−A endpoint CI inside ±10 steps; outside the Holm family"
+  T3_baseline: "k=1 is T2v8's k1 cell (same config)"
+  deepracer_significance: "Holm over one-sided bootstrap p-values, family alpha 0.05, family A,D,E,B,F"

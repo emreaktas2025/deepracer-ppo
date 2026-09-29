@@ -63,6 +63,51 @@ def test_guard_refuses_when_head_does_not_descend_from_the_tag(monkeypatch):
         sweep.assert_preregistered()
 
 
+def test_v8_cell_extras_match_the_pre_refactor_grid_functions():
+    # Hardcoded from grid_v8_t2..t5 as they read before the Task 8 refactor
+    # (Plan 4 Task 8 controller ruling 1): this is the ground truth the
+    # refactored GRIDS_V8 functions must keep reproducing via V8_CELL_EXTRAS.
+    assert sweep.V8_CELL_EXTRAS == {
+        'T2v8': {f'k{k}': dict(num_frames=k) for k in (1, 2, 3, 4)},
+        'T3v8': {
+            'sighted_k1': dict(num_frames=1, include_velocity=True),
+            'gru_k1': dict(num_frames=1, policy='gru'),
+            'ordered_k4': dict(num_frames=4),
+            'repeated_k4': dict(num_frames=4, stack_mode='repeated'),
+            'shuffled_k4': dict(num_frames=4, stack_mode='shuffled'),
+        },
+        'T4v8': {f'severe{fs}': dict(num_frames=1, first_severe_corner_at=fs) for fs in (100, 150, 200)},
+        'T5v8': {f'inertia{i}_k{k}': dict(inertia=i, num_frames=k)
+                 for i in (0.0, 0.75, 0.96) for k in (1, 4)},
+    }
+    # Order matters too -- it is what makes grid_v8_t3's arm ordering and
+    # grid_v8_t5's inertia-then-k ordering reproducible.
+    assert list(sweep.V8_CELL_EXTRAS['T3v8']) == [
+        'sighted_k1', 'gru_k1', 'ordered_k4', 'repeated_k4', 'shuffled_k4',
+    ]
+    assert list(sweep.V8_CELL_EXTRAS['T5v8'])[:4] == [
+        'inertia0.0_k1', 'inertia0.0_k4', 'inertia0.75_k1', 'inertia0.75_k4',
+    ]
+
+
+def test_grid_v8_functions_build_from_v8_cell_extras_in_order(results):
+    fns = {'T2v8': sweep.grid_v8_t2, 'T3v8': sweep.grid_v8_t3,
+           'T4v8': sweep.grid_v8_t4, 'T5v8': sweep.grid_v8_t5}
+    for experiment, fn in fns.items():
+        cells = fn()
+        seen = []
+        for cell_id, _, _ in cells:
+            if cell_id not in seen:
+                seen.append(cell_id)
+        assert seen == list(sweep.V8_CELL_EXTRAS[experiment])
+        # Each cell's TestbedConfig actually reflects its extra overrides.
+        by_cell = {cell_id: cfg for cell_id, cfg, _ in cells}
+        for cell_id, extra in sweep.V8_CELL_EXTRAS[experiment].items():
+            cfg = by_cell[cell_id]
+            for field, value in extra.items():
+                assert getattr(cfg, field) == value
+
+
 def test_legacy_build_jobs_output_is_unchanged_by_the_budget_default_change():
     # The --budget default moved from a fixed constant to None (falling back
     # to BUDGET for legacy experiments) so v8 experiments can default to the

@@ -188,29 +188,45 @@ def _v8_cells(cell_id: str, extra: dict) -> list[tuple[str, TestbedConfig, int]]
     return [(cell_id, v8_config(**overrides, **extra), s) for s in seeds]
 
 
-def grid_v8_t2():
-    return [c for k in (1, 2, 3, 4) for c in _v8_cells(f'k{k}', dict(num_frames=k))]
-
-
-def grid_v8_t3():
-    arms = {
+# Single source of truth for the Revision 8 testbed grid's cell ids and their
+# defining overrides (spec §5.1's v8 amendment), keyed by experiment then
+# cell id, in the order each experiment's cells are meant to run. Every
+# `grid_v8_*` function below builds from this, and `protocol/build_protocol.py`
+# reads it directly (without calling the grid functions) to hash each cell's
+# defining config for the frozen pre-registration record.
+V8_CELL_EXTRAS: dict[str, dict[str, dict]] = {
+    'T2v8': {f'k{k}': dict(num_frames=k) for k in (1, 2, 3, 4)},
+    'T3v8': {
         'sighted_k1': dict(num_frames=1, include_velocity=True),
         'gru_k1': dict(num_frames=1, policy='gru'),
         'ordered_k4': dict(num_frames=4),
         'repeated_k4': dict(num_frames=4, stack_mode='repeated'),
         'shuffled_k4': dict(num_frames=4, stack_mode='shuffled'),
-    }
-    return [c for cell, extra in arms.items() for c in _v8_cells(cell, extra)]
+    },
+    'T4v8': {f'severe{fs}': dict(num_frames=1, first_severe_corner_at=fs) for fs in (100, 150, 200)},
+    'T5v8': {f'inertia{i}_k{k}': dict(inertia=i, num_frames=k)
+             for i in (0.0, 0.75, 0.96) for k in (1, 4)},
+}
+
+
+def _grid_from_cell_extras(experiment: str) -> list[tuple[str, TestbedConfig, int]]:
+    return [c for cell_id, extra in V8_CELL_EXTRAS[experiment].items() for c in _v8_cells(cell_id, extra)]
+
+
+def grid_v8_t2():
+    return _grid_from_cell_extras('T2v8')
+
+
+def grid_v8_t3():
+    return _grid_from_cell_extras('T3v8')
 
 
 def grid_v8_t4():
-    return [c for fs in (100, 150, 200)
-            for c in _v8_cells(f'severe{fs}', dict(num_frames=1, first_severe_corner_at=fs))]
+    return _grid_from_cell_extras('T4v8')
 
 
 def grid_v8_t5():
-    return [c for inertia in (0.0, 0.75, 0.96) for k in (1, 4)
-            for c in _v8_cells(f'inertia{inertia}_k{k}', dict(inertia=inertia, num_frames=k))]
+    return _grid_from_cell_extras('T5v8')
 
 
 GRIDS_V8 = {'T2v8': grid_v8_t2, 'T3v8': grid_v8_t3, 'T4v8': grid_v8_t4, 'T5v8': grid_v8_t5}
