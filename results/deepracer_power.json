@@ -1,0 +1,12 @@
+{
+  "source": "deepracer-v0__time_trial_wide__42__1776824375",
+  "window_episodes": 852,
+  "window_mean": 35.198356807511736,
+  "within_seed_sd_of_window_mean": 0.5564912674471839,
+  "mde_steps": {
+    "x1": 1.1129825348943678,
+    "x3": 3.3389476046831037,
+    "x10": 11.129825348943678
+  },
+  "note": "between-seed variance is not identifiable from one archived seed; bracketed at 1x/3x/10x"
+}
