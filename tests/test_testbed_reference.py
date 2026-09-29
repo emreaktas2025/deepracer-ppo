@@ -1,8 +1,9 @@
 import numpy as np
+import pytest
 
 from testbed.env import TestbedConfig, required_length
-from testbed.reference import (greedy_actions, reference_distance, speed_envelope,
-                               track_limits)
+from testbed.reference import (MARGIN_UNITS, TIERS, greedy_actions, reference_detail,
+                               reference_distance, speed_envelope, track_limits)
 from testbed.track import make_random_track
 from testbed.vec_sim import VecTestbed
 
@@ -59,3 +60,89 @@ def test_reference_is_deterministic_and_handles_noise():
     cfg = _v8(speed_noise_sigma=0.02)
     assert reference_distance(cfg, 3) == reference_distance(cfg, 3)
     assert 0 < reference_distance(cfg, 3) <= 1.2 * cfg.max_episode_steps + 1
+
+
+def test_batched_margins_match_sequential_per_margin_rollout():
+    """reference_detail batches every margin into one rollout of
+    n_margins * n_noise rows. Each margin's mean distance must be
+    bit-identical to running that margin alone, since rows never interact.
+    """
+    cfg = _v8(speed_noise_sigma=0.02, inertia=0.96)
+    seed = 7
+    n_noise = 5
+    track = make_random_track(np.random.default_rng([seed, 0]), cfg.length, cfg.mean_corner_spacing)
+    lim = track_limits(track, cfg.mu)
+    xs, E = speed_envelope(lim, cfg.inertia)
+    noise = np.stack([np.random.default_rng([seed, 2, i]).normal(0.0, cfg.speed_noise_sigma,
+                                                                  cfg.max_episode_steps)
+                      for i in range(n_noise)])
+    u = cfg.speed_noise_sigma / np.sqrt(1.0 - cfg.inertia ** 2)
+    a = 1.0 - cfg.inertia
+    T = cfg.max_episode_steps
+
+    def rollout(margin):
+        x, v, alive = np.zeros(n_noise), np.zeros(n_noise), np.ones(n_noise, dtype=bool)
+        for t in range(T):
+            act = greedy_actions(lim, xs, E, x, v, cfg.inertia, margin)
+            v_new = np.maximum(0.0, v + a * (TIERS[act] - v))
+            v_new = np.maximum(0.0, v_new + noise[:, t])
+            x_new = np.minimum(x + v_new, cfg.length - 1)
+            crash = alive & (v_new > lim[x_new.astype(np.int64)])
+            x = np.where(alive & ~crash, x_new, x)
+            v = v_new
+            alive &= ~crash
+        return float(x.mean())
+
+    expected = [rollout(m * u) for m in MARGIN_UNITS]
+    detail = reference_detail(cfg, seed, n_noise=n_noise)
+    assert detail['per_margin'] == expected
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('spacing', [40.0, 80.0])
+@pytest.mark.parametrize('sigma', [0.01, 0.04])
+def test_noisy_reference_beats_simple_policies_in_expectation(sigma, spacing):
+    """Simple policies run with the same noise an env episode would draw
+    (VecTestbed's own `[s, 1]` stream), evaluated in expectation over 64
+    copies per track, and averaged over 10 tracks.
+    """
+    cfg = _v8(speed_noise_sigma=sigma, inertia=0.96, mean_corner_spacing=spacing)
+    n_tracks = 10
+    ref_vals = [reference_distance(cfg, s) for s in range(n_tracks)]
+    ref_mean = float(np.mean(ref_vals))
+
+    simple: dict[str, list[float]] = {}
+    for tier in range(3):
+        simple[f'tier{tier}'] = [_policy_distance(cfg, s, lambda rng, k=tier: np.full(64, k))
+                                 for s in range(n_tracks)]
+    for p in (0.3, 0.5, 0.7, 0.9):
+        mix = lambda rng, p=p: np.where(rng.random(64) < p, 2, 1)
+        simple[f'mix{p}'] = [_policy_distance(cfg, s, mix) for s in range(n_tracks)]
+
+    for name, vals in simple.items():
+        simple_mean = float(np.mean(vals))
+        assert ref_mean >= simple_mean, (
+            f'sigma={sigma} spacing={spacing}: ref_mean={ref_mean:.3f} '
+            f'< {name}_mean={simple_mean:.3f}'
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('inertia', [0.96, 0.75, 0.0])
+@pytest.mark.parametrize('sigma', [0.01, 0.04])
+def test_best_margin_rarely_sits_at_the_grid_edge(sigma, inertia):
+    # Known: as measured (task-7-report.md, "Fix round 1"), this fails for
+    # (sigma=0.01, inertia=0.96), (sigma=0.01, inertia=0.75) and
+    # (sigma=0.04, inertia=0.75) -- edge fractions of 0.15-0.20 against the
+    # <=0.10 bound. Per the pre-freeze reviewer's instruction, the grid and
+    # threshold are not to be widened/loosened unilaterally to force a pass;
+    # this is left failing (and out of the fast suite via `slow`) so the
+    # gap stays visible pending a design decision.
+    cfg = _v8(speed_noise_sigma=sigma, inertia=inertia, mean_corner_spacing=40.0)
+    n_tracks = 20
+    edge_idx = len(MARGIN_UNITS) - 1
+    edge_count = sum(
+        1 for s in range(n_tracks) if reference_detail(cfg, s)['best_margin_index'] == edge_idx
+    )
+    frac = edge_count / n_tracks
+    assert frac <= 0.10, f'sigma={sigma} inertia={inertia}: edge fraction={frac:.2f} ({edge_count}/{n_tracks})'
