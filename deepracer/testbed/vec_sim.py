@@ -32,6 +32,8 @@ class VecTestbed:
             raise ValueError('VecTestbed models Revision 8 random tracks only')
         if cfg.reward != 'delta':
             raise ValueError(f"VecTestbed only implements reward='delta', got {cfg.reward!r}")
+        if cfg.reward_scale <= 0:
+            raise ValueError(f'reward_scale must be > 0, got {cfg.reward_scale}')
         if stack_mode not in STACK_MODES:
             raise ValueError(f'stack_mode must be one of {STACK_MODES}, got {stack_mode!r}')
         self.cfg, self.B, self.K, self.mode = cfg, n_envs, num_frames, stack_mode

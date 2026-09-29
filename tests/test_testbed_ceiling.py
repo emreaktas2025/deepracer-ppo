@@ -51,8 +51,12 @@ def test_blind_speed_decoding_is_weaker_than_sighted():
 
 
 def test_reward_scale_of_cfg_does_not_change_the_optimiser_effective_scale():
-    # opt.reward_scale is always the effective scale x raw cells, regardless
-    # of cfg.reward_scale -- train_class_policy divides it out.
+    # opt.reward_scale is the effective scale x raw cells, regardless of
+    # cfg.reward_scale -- train_class_policy divides it out. This round trip
+    # is bit-exact only for cfg.reward_scale in {1.0, opt.reward_scale}
+    # (ceiling.py module docstring); this test covers exactly those two
+    # values -- SMOKE_OPTIMIZER.reward_scale is 0.01 -- and asserts
+    # bit-identical parameters, not just closeness.
     torch.set_num_threads(1)
     raw = _v8(reward_scale=1.0)
     prescaled = _v8(reward_scale=0.01)

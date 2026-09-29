@@ -136,3 +136,9 @@ def test_auto_reset_matches_the_gym_env_step_for_step(sigma, k):
 def test_vec_requires_random_tracks():
     with pytest.raises(ValueError):
         VecTestbed(TestbedConfig(), 2, iter(range(2)))
+
+
+@pytest.mark.parametrize('reward_scale', [0.0, -1.0])
+def test_vec_requires_a_positive_reward_scale(reward_scale):
+    with pytest.raises(ValueError):
+        VecTestbed(_v8(reward_scale=reward_scale), 2, iter(range(2)))

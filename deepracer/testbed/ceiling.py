@@ -21,8 +21,11 @@ gradient under the shared `clip_grad_norm` with the value gradient (fix
 round 1: value grad ~34 vs. policy grad ~0.046, starving the policy of
 gradient signal). `train_class_policy` divides `cfg.reward_scale` back out
 before applying `opt.reward_scale`, so the optimiser's effective scale is
-always `opt.reward_scale` x raw cells, regardless of the env's own
-`reward_scale`.
+`opt.reward_scale` x raw cells, regardless of the env's own `reward_scale`,
+up to float rounding: the division and re-multiplication is bit-exact only
+for the configurations actually used here, `cfg.reward_scale` in {1.0,
+`opt.reward_scale`} (for other pairings the round trip can differ by a ULP
+from `raw * opt.reward_scale`).
 """
 from __future__ import annotations
 
@@ -97,9 +100,11 @@ def train_class_policy(cfg: TestbedConfig, cls: str, opt: OptimizerConfig, seed:
                 action, logp, _, value = agent.get_action_and_value(obs)
             nobs, rew, crashed, trunc, final_obs, _ = env.step(action.numpy())
             # env-emitted reward is already cfg.reward_scale x raw cells; divide that back
-            # out so the optimiser's effective scale is always opt.reward_scale x raw cells.
+            # out so the optimiser's effective scale is opt.reward_scale x raw cells, up to
+            # float rounding -- bit-exact only for cfg.reward_scale in {1.0, opt.reward_scale},
+            # the only configurations actually used here (module docstring).
             # Scale in float64 (numpy) before the single cast to float32 -- scaling after
-            # the cast double-rounds and makes the result depend on cfg.reward_scale itself.
+            # the cast double-rounds and would break that bit-exactness even for those two.
             rew = torch.tensor(rew * (opt.reward_scale / cfg.reward_scale), dtype=torch.float32)
             if trunc.any():                       # time-out: bootstrap through the cap
                 with torch.no_grad():
