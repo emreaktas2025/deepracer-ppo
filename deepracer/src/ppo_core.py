@@ -63,9 +63,13 @@ def ppo_update(
     batch: dict[str, torch.Tensor],
     cfg: PPOConfig,
 ) -> dict[str, float]:
-    """Clipped-surrogate PPO update, matching the original DeepRacer update
-    rule exactly (whole-batch advantage normalization, PPO2-style clipped
-    value loss, torch RNG shuffling). Returns policy_loss/value_loss/entropy/
+    """Clipped-surrogate PPO update. With the default flags
+    (`clip_value_loss=True`, `normalize_advantage_per_minibatch=False`) it
+    matches the original DeepRacer update rule exactly (whole-batch advantage
+    normalization, PPO2-style clipped value loss, torch RNG shuffling); the
+    non-default flags (unclipped value loss, SB3-style per-minibatch
+    advantage normalization, used by the benchmark tier) depart from that
+    rule by design. Returns policy_loss/value_loss/entropy/
     total_loss/approx_kl from the last minibatch of the last epoch, and
     clip_frac averaged over every minibatch of every epoch.
     """
