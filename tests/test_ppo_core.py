@@ -245,3 +245,38 @@ def test_ppo_update_matches_the_pre_extraction_rule_bit_for_bit():
     assert frozen_state.keys() == new_state.keys()
     for name in frozen_state:
         assert torch.equal(frozen_state[name], new_state[name]), name
+
+
+def test_value_loss_clipping_can_be_turned_off():
+    torch.manual_seed(0)
+
+    class A(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.l = nn.Linear(3, 3)
+            self.v = nn.Linear(3, 1)
+
+        def get_action_and_value(self, x, action):
+            dist = torch.distributions.Categorical(logits=self.l(x))
+            return action, dist.log_prob(action), dist.entropy(), self.v(x)
+
+    a = A()
+    x = torch.randn(8, 3)
+    with torch.no_grad():
+        acts = torch.randint(0, 3, (8,))
+        _, lp, _, v = a.get_action_and_value(x, acts)
+    v = v.reshape(-1)
+    # old values sit 1.0 below the current critic, returns 100 above it:
+    #   unclipped: 0.5 * 100^2                        = 5000
+    #   clipped:   v_clip = old + clamp(1.0, +-0.2) -> residual 100.8 -> 0.5 * 100.8^2 = 5080.32
+    batch = {'obs': x, 'actions': acts, 'logprobs': lp, 'advantages': torch.randn(8),
+             'returns': v + 100.0, 'values': v - 1.0}
+    base = dict(clip_coef=0.2, ent_coef=0.0, vf_coef=0.5, max_grad_norm=1e9, num_epochs=1, minibatch_size=8)
+
+    def run(**kw):
+        agent = copy.deepcopy(a)
+        return ppo_update(agent, torch.optim.SGD(agent.parameters(), lr=0.0), batch, PPOConfig(**base, **kw))
+
+    assert run()['value_loss'] == pytest.approx(5080.32, rel=1e-4)                 # default: clipped
+    assert run(clip_value_loss=False)['value_loss'] == pytest.approx(5000.0, rel=1e-4)
+    assert PPOConfig(**base).clip_value_loss is True

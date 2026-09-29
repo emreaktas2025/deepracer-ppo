@@ -22,6 +22,7 @@ class PPOConfig:
     max_grad_norm: float
     num_epochs: int
     minibatch_size: int
+    clip_value_loss: bool = True
 
 
 def compute_gae(
@@ -103,13 +104,16 @@ def ppo_update(
 
             new_value = new_value.reshape(-1)
             mb_returns = batch['returns'][mb]
-            mb_values = batch['values'][mb]
-            v_loss_unclipped = (new_value - mb_returns) ** 2
-            v_clipped = mb_values + torch.clamp(
-                new_value - mb_values, -cfg.clip_coef, cfg.clip_coef
-            )
-            v_loss_clipped = (v_clipped - mb_returns) ** 2
-            value_loss = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped).mean()
+            if cfg.clip_value_loss:
+                mb_values = batch['values'][mb]
+                v_loss_unclipped = (new_value - mb_returns) ** 2
+                v_clipped = mb_values + torch.clamp(
+                    new_value - mb_values, -cfg.clip_coef, cfg.clip_coef
+                )
+                v_loss_clipped = (v_clipped - mb_returns) ** 2
+                value_loss = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped).mean()
+            else:
+                value_loss = 0.5 * ((new_value - mb_returns) ** 2).mean()
 
             entropy_loss = entropy.mean()
 
