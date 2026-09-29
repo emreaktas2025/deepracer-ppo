@@ -50,6 +50,25 @@ def test_blind_speed_decoding_is_weaker_than_sighted():
     assert speed_decoding_r2(cfg, 'blind_k1', blind, seeds) < speed_decoding_r2(cfg, 'sighted_k1', sighted, seeds)
 
 
+def test_reward_scale_of_cfg_does_not_change_the_optimiser_effective_scale():
+    # opt.reward_scale is always the effective scale x raw cells, regardless
+    # of cfg.reward_scale -- train_class_policy divides it out.
+    torch.set_num_threads(1)
+    raw = _v8(reward_scale=1.0)
+    prescaled = _v8(reward_scale=0.01)
+    agent_raw = train_class_policy(raw, 'blind_k1', SMOKE_OPTIMIZER, seed=0)
+    agent_prescaled = train_class_policy(prescaled, 'blind_k1', SMOKE_OPTIMIZER, seed=0)
+    sd_raw, sd_prescaled = agent_raw.state_dict(), agent_prescaled.state_dict()
+    assert set(sd_raw) == set(sd_prescaled)
+    for key in sd_raw:
+        assert torch.equal(sd_raw[key], sd_prescaled[key]), key
+
+
+def test_train_class_policy_requires_timeout_cap_mode():
+    with pytest.raises(ValueError):
+        train_class_policy(_v8(cap_mode='terminal'), 'blind_k1', SMOKE_OPTIMIZER, seed=0)
+
+
 @pytest.mark.slow
 def test_optimiser_learns_the_sighted_class_on_an_easy_track():
     # Review Focus 3: the optimiser must be able to find a good policy where one exists.

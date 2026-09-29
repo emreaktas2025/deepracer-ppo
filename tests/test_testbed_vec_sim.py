@@ -13,12 +13,14 @@ def _v8(**kw):
     return TestbedConfig(**base)
 
 
+@pytest.mark.parametrize('reward_scale', [1.0, 0.01])
 @pytest.mark.parametrize('sigma', [0.0, 0.02])
 @pytest.mark.parametrize('k,mode,vel', [(1, 'ordered', False), (4, 'ordered', False),
                                         (4, 'repeated', False), (1, 'ordered', True)])
-def test_vec_matches_the_gym_env_step_for_step(sigma, k, mode, vel):
+def test_vec_matches_the_gym_env_step_for_step(sigma, k, mode, vel, reward_scale):
     seeds = [101, 102, 103, 104]
-    cfg = _v8(speed_noise_sigma=sigma, num_frames=k, stack_mode=mode, include_velocity=vel)
+    cfg = _v8(speed_noise_sigma=sigma, num_frames=k, stack_mode=mode, include_velocity=vel,
+              reward_scale=reward_scale)
     vec = VecTestbed(cfg, 4, iter(seeds), num_frames=k, stack_mode=mode,
                      include_velocity=vel, auto_reset=False)
     envs = [RacingTestbedEnv(cfg) for _ in seeds]

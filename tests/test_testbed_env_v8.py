@@ -101,3 +101,36 @@ def test_timeout_truncates_without_crash_at_the_cap():
     for _ in range(50):
         _, _, te, tr, info = env.step(0)             # slowest tier never crashes (limits >= 0.55)
     assert tr and not te and info['episode']['l'] == 50
+
+
+def test_reward_scale_multiplies_every_step_reward_and_leaves_distance_raw():
+    unscaled = RacingTestbedEnv(_v8())
+    scaled = RacingTestbedEnv(_v8(reward_scale=0.01))
+    unscaled.reset(seed=1, options={'episode_seed': 5})
+    scaled.reset(seed=1, options={'episode_seed': 5})
+    rewards_unscaled, rewards_scaled = [], []
+    info_u = info_s = None
+    done = False
+    while not done:
+        _, r_u, te_u, tr_u, info_u = unscaled.step(2)          # flat out: must crash at some corner
+        _, r_s, te_s, tr_s, info_s = scaled.step(2)
+        rewards_unscaled.append(r_u)
+        rewards_scaled.append(r_s)
+        assert te_u == te_s and tr_u == tr_s
+        done = te_u or tr_u
+    assert rewards_scaled == [0.01 * r for r in rewards_unscaled]
+    assert info_s['episode']['distance'] == info_u['episode']['distance']
+    # Left-to-right accumulation, matching the env's own running `self._return
+    # += reward` exactly -- Python 3.12's built-in sum() uses a compensated
+    # (Neumaier) summation for floats and can differ by a ULP from that.
+    running_total = 0.0
+    for r in rewards_scaled:
+        running_total += r
+    assert info_s['episode']['r'] == running_total
+
+
+def test_reward_scale_must_be_positive():
+    with pytest.raises(ValueError):
+        RacingTestbedEnv(_v8(reward_scale=0.0))
+    with pytest.raises(ValueError):
+        RacingTestbedEnv(_v8(reward_scale=-0.01))

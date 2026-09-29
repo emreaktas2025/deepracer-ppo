@@ -102,7 +102,7 @@ class VecTestbed:
         x_new = np.minimum(self.x + v_new, self.L - 1)
         crashed = act & (v_new > self.limits[rows, x_new.astype(np.int64)])
         moved = np.where(act & ~crashed, x_new - self.x, 0.0)
-        reward = moved     # cfg.reward == 'delta' is enforced in __init__
+        reward = moved * self.cfg.reward_scale     # cfg.reward == 'delta' is enforced in __init__; dist stays raw
         self.v = np.where(act, v_new, self.v)
         self.x = np.where(act, x_new, self.x)
         self.dist += moved

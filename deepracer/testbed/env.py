@@ -75,6 +75,10 @@ class TestbedConfig:
     first_severe_corner_at: int | None = None
     speed_noise_sigma: float = 0.0
     cap_mode: str = 'terminal'     # 'terminal' (Revisions 1-7) | 'timeout' (Revision 8: bootstrap at the cap)
+    # Revision 8 (spec §0.6): legacy default 1.0 reproduces Revisions 1-7
+    # exactly; Revision 8's base config uses 0.01 so the value gradient does
+    # not swamp the policy gradient under PPO's shared gradient clip.
+    reward_scale: float = 1.0
 
     # Not a pytest test class — it just happens to start with "Test". Silences
     # PytestCollectionWarning without renaming the (already widely-used) class.
@@ -90,6 +94,8 @@ class RacingTestbedEnv(gym.Env):
             raise ValueError(f"reward must be 'absolute', 'ratio' or 'delta', got {cfg.reward}")
         if cfg.cap_mode not in ('terminal', 'timeout'):
             raise ValueError(f"cap_mode must be 'terminal' or 'timeout', got {cfg.cap_mode}")
+        if cfg.reward_scale <= 0:
+            raise ValueError(f'reward_scale must be > 0, got {cfg.reward_scale}')
         if cfg.speed_noise_sigma > 0 and not cfg.random_track:
             raise ValueError('speed_noise_sigma > 0 requires random_track=True')
         if cfg.random_track and cfg.length < required_length(cfg.max_episode_steps, cfg.num_rays):
@@ -222,7 +228,7 @@ class RacingTestbedEnv(gym.Env):
         # it is also a `truncated` (not `terminated`) exit.
         finished = truncated and reached_end
 
-        reward = 0.0 if terminated else self._reward(x_before)
+        reward = 0.0 if terminated else self._reward(x_before) * self.cfg.reward_scale
         self._return += reward
         self._distance += (0.0 if terminated else float(self._position_f - x_before))
 

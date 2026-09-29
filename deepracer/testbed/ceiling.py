@@ -16,9 +16,13 @@ instrument, not an arm.
 
 Step rewards are scaled by `OptimizerConfig.reward_scale` before GAE and the
 update: positive scaling leaves optimal policies unchanged, but raw
-per-step rewards of ~64 swamp the policy gradient under the shared
-`clip_grad_norm` with the value gradient (fix round 1: value grad ~34 vs.
-policy grad ~0.046, starving the policy of gradient signal).
+discounted returns/values of ~64 (not the per-step reward) swamp the policy
+gradient under the shared `clip_grad_norm` with the value gradient (fix
+round 1: value grad ~34 vs. policy grad ~0.046, starving the policy of
+gradient signal). `train_class_policy` divides `cfg.reward_scale` back out
+before applying `opt.reward_scale`, so the optimiser's effective scale is
+always `opt.reward_scale` x raw cells, regardless of the env's own
+`reward_scale`.
 """
 from __future__ import annotations
 
@@ -72,6 +76,8 @@ def _vec(cfg, cls, n_envs, seeds, auto_reset, rng):
 
 
 def train_class_policy(cfg: TestbedConfig, cls: str, opt: OptimizerConfig, seed: int) -> MLPActorCritic:
+    if cfg.cap_mode != 'timeout':
+        raise ValueError(f"train_class_policy requires cfg.cap_mode == 'timeout', got {cfg.cap_mode!r}")
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     env = _vec(cfg, cls, opt.n_envs, itertools.count(TRAIN_SEED_BASE + seed * 100_000_000), True, rng)
@@ -90,7 +96,11 @@ def train_class_policy(cfg: TestbedConfig, cls: str, opt: OptimizerConfig, seed:
             with torch.no_grad():
                 action, logp, _, value = agent.get_action_and_value(obs)
             nobs, rew, crashed, trunc, final_obs, _ = env.step(action.numpy())
-            rew = torch.tensor(rew, dtype=torch.float32) * opt.reward_scale
+            # env-emitted reward is already cfg.reward_scale x raw cells; divide that back
+            # out so the optimiser's effective scale is always opt.reward_scale x raw cells.
+            # Scale in float64 (numpy) before the single cast to float32 -- scaling after
+            # the cast double-rounds and makes the result depend on cfg.reward_scale itself.
+            rew = torch.tensor(rew * (opt.reward_scale / cfg.reward_scale), dtype=torch.float32)
             if trunc.any():                       # time-out: bootstrap through the cap
                 with torch.no_grad():
                     v_final = agent.get_value(torch.tensor(final_obs[trunc])).reshape(-1)
@@ -116,13 +126,12 @@ def train_class_policy(cfg: TestbedConfig, cls: str, opt: OptimizerConfig, seed:
     return agent
 
 
-def _act(agent, obs, greedy, gen):
+def _act(agent, obs, greedy):
     with torch.no_grad():
         logits = agent.actor(agent._encode(torch.tensor(obs)))
     if greedy:
         return logits.argmax(-1).numpy()
-    return Categorical(logits=logits).sample(generator=gen).numpy() if gen is not None \
-        else Categorical(logits=logits).sample().numpy()
+    return Categorical(logits=logits).sample().numpy()
 
 
 def evaluate_class_policy(cfg, cls, agent, eval_seeds, greedy: bool) -> np.ndarray:
@@ -130,7 +139,7 @@ def evaluate_class_policy(cfg, cls, agent, eval_seeds, greedy: bool) -> np.ndarr
     env = _vec(cfg, cls, len(eval_seeds), iter(eval_seeds), False, np.random.default_rng(12345))
     obs = env.observe()
     while env.active.any():
-        obs, *_ = env.step(_act(agent, obs, greedy, None))
+        obs, *_ = env.step(_act(agent, obs, greedy))
     return env.dist.copy()
 
 
@@ -159,7 +168,7 @@ def speed_decoding_r2(cfg, cls, agent, seeds, n_points: int = 4000) -> float:
     while env.active.any():
         live = env.active.copy()
         X.append(obs[live]); y.append(env.v[live].copy())
-        obs, *_ = env.step(_act(agent, obs, False, None))
+        obs, *_ = env.step(_act(agent, obs, False))
     X, y = np.concatenate(X), np.concatenate(y)
     take = rng.choice(len(y), size=min(n_points, len(y)), replace=False)
     return knn_r2(X[take].astype(np.float64), y[take], rng=rng)
