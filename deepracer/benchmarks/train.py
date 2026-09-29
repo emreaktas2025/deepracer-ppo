@@ -10,6 +10,32 @@ the zoo recipe): `ListVecEnv` resets env i for its k-th time with
 `B * (n_resets)` would otherwise draw overlapping reset-seed streams once
 each run has done ~60 resets. Multiplying by a large prime keeps every run's
 stream disjoint from every other run's, however many resets either does.
+
+Known, deliberately-unfixed divergences from the SB3 zoo recipe this trainer
+otherwise matches:
+
+- The lr/clip schedule is keyed off the update *index* (`frac = 1 -
+  update/n_updates`), not off timesteps already collected the way SB3's
+  `progress_remaining` is. In effect this uses, for update `u`, the schedule
+  value SB3 would use for update `u` too (both start update 0 at frac=1.0),
+  so the two track closely; the discrepancy this note is about is that our
+  last update still trains at `frac = 1/n_updates` rather than decaying all
+  the way to 0 by the nominal end of training, i.e. it is one update "late"
+  relative to a schedule that hits exactly 0 at `total_timesteps`. That is
+  1/n_updates of training: CartPole 1/390 = 0.26%, Acrobot 1/244 = 0.41%,
+  LunarLander 1/61 = 1.64%.
+- `n_updates = total // (T*B)` floors rather than ceils, so the run stops
+  slightly under the requested `total_timesteps` rather than slightly over:
+  CartPole runs 99,840 of 100,000 (160 steps short, 0.16%), Acrobot 999,424
+  of 1,000,000 (576 short, 0.058%), LunarLander 999,424 of 1,000,000 (576
+  short, 0.058%). Negligible either way, and consistent with
+  `final_window_mean_return`'s step-indexed window rather than an
+  episode-count window.
+- `reward_normalize=True` (the gate fallback) does not normalize *only*
+  reward: `ListVecEnv`'s `normalize` flag controls observation and reward
+  normalization together as a single switch (see `benchmarks/vec.py`), so
+  forcing it on also turns on observation normalization -- exactly what the
+  Acrobot zoo recipe already does by default (`zoo['normalize'] = True`).
 """
 from __future__ import annotations
 
@@ -48,27 +74,84 @@ def gru_segments(done_col: torch.Tensor) -> list[tuple[int, int]]:
     return list(zip(starts, starts[1:] + [n]))
 
 
-def _gru_update(agent, optimizer, buf, h0, adv, ret, cfg: PPOConfig) -> None:
-    """Clipped PPO over whole segments per env column, so no hidden state crosses an episode start."""
-    T, B = buf['actions'].shape
-    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+def _gru_chunks(dones: torch.Tensor, batch_size: int) -> list[tuple[int, int, int]]:
+    """Cut every env column into contiguous, done-free chunks of at most
+    `batch_size` steps (sb3-contrib's RecurrentPPO recipe): split first at
+    episode starts (`gru_segments`), then again every `batch_size` steps
+    within each episode-start-free segment. `dones`: (T, B). Returns (b, s,
+    e) triples -- env column, start, end -- that partition every (t, b) in
+    `dones` exactly once, so every rollout step is trained on exactly once
+    per epoch regardless of how the chunks are later grouped into
+    minibatches.
+    """
+    T, B = dones.shape
+    chunks = []
+    for b in range(B):
+        for s, e in gru_segments(dones[:, b]):
+            for cs in range(s, e, batch_size):
+                chunks.append((b, cs, min(cs + batch_size, e)))
+    return chunks
+
+
+def _gru_chunk_terms(agent, buf, chunk: tuple[int, int, int]):
+    """Recompute (log_prob, entropy, value) for one (b, s, e) chunk by
+    replaying it from its own stored pre-step hidden state
+    (`buf['hiddens'][s, b]`), which was already zeroed at episode starts
+    during rollout collection -- so no hidden state crosses an episode
+    boundary, and only the steps in this one chunk carry gradient, which is
+    exactly what lets chunks be regrouped into minibatches smaller than a
+    whole segment.
+    """
+    b, s, e = chunk
+    h = buf['hiddens'][s, b].view(1, 1, -1)
+    lat = agent.forward_sequence(buf['obs'][s:e, b].unsqueeze(0), h)
+    dist = Categorical(logits=agent.actor(lat))
+    log_prob = dist.log_prob(buf['actions'][s:e, b])
+    value = agent.critic(lat).squeeze(-1)
+    return log_prob, dist.entropy(), value
+
+
+def _gru_update(agent, optimizer, buf, adv, ret, cfg: PPOConfig) -> None:
+    """RecurrentPPO-style minibatch PPO for the GRU arm: chunk each env
+    column at episode starts and at `cfg.minibatch_size` steps (computed
+    once per update, not once per epoch), then each epoch shuffle the chunk
+    list and greedily group chunks into minibatches of about
+    `cfg.minibatch_size` steps, taking one optimiser step per minibatch.
+    This is what gives the GRU arm the same gradient-step count per update
+    as the MLP arms' `ppo_update` minibatching, rather than one full-batch
+    step per epoch regardless of `minibatch_size`.
+    """
+    chunks = _gru_chunks(buf['dones'], cfg.minibatch_size)
+    if not cfg.normalize_advantage_per_minibatch and adv.numel() > 1:
+        adv = (adv - adv.mean()) / (adv.std() + 1e-8)
     for _ in range(cfg.num_epochs):
-        new_lp = torch.zeros(T, B); ent = torch.zeros(T, B); new_v = torch.zeros(T, B)
-        for b in range(B):
-            for s, e in gru_segments(buf['dones'][:, b]):
-                h = h0[:, b:b + 1] if s == 0 else torch.zeros_like(h0[:, b:b + 1])
-                lat = agent.forward_sequence(buf['obs'][s:e, b].unsqueeze(0), h)
-                dist = Categorical(logits=agent.actor(lat))
-                new_lp[s:e, b] = dist.log_prob(buf['actions'][s:e, b])
-                ent[s:e, b] = dist.entropy()
-                new_v[s:e, b] = agent.critic(lat).squeeze(-1)
-        ratio = (new_lp - buf['logprobs']).exp()
-        pl = torch.max(-adv * ratio, -adv * torch.clamp(ratio, 1 - cfg.clip_coef, 1 + cfg.clip_coef)).mean()
-        vl = 0.5 * ((new_v - ret) ** 2).mean()
-        loss = pl - cfg.ent_coef * ent.mean() + cfg.vf_coef * vl
-        optimizer.zero_grad(); loss.backward()
-        torch.nn.utils.clip_grad_norm_(agent.parameters(), cfg.max_grad_norm)
-        optimizer.step()
+        order = [chunks[i] for i in torch.randperm(len(chunks))]
+        idx = 0
+        while idx < len(order):
+            mb_chunks, count = [], 0
+            while idx < len(order) and count < cfg.minibatch_size:
+                mb_chunks.append(order[idx])
+                count += order[idx][2] - order[idx][1]
+                idx += 1
+            lps, ents, vals, old_lps, advs, rets = [], [], [], [], [], []
+            for chunk in mb_chunks:
+                b, s, e = chunk
+                lp, ent, v = _gru_chunk_terms(agent, buf, chunk)
+                lps.append(lp); ents.append(ent); vals.append(v)
+                old_lps.append(buf['logprobs'][s:e, b])
+                advs.append(adv[s:e, b]); rets.append(ret[s:e, b])
+            new_lp, ent, new_v = torch.cat(lps), torch.cat(ents), torch.cat(vals)
+            old_lp, mb_ret = torch.cat(old_lps), torch.cat(rets)
+            mb_adv = torch.cat(advs)
+            if cfg.normalize_advantage_per_minibatch and mb_adv.numel() > 1:
+                mb_adv = (mb_adv - mb_adv.mean()) / (mb_adv.std() + 1e-8)
+            ratio = (new_lp - old_lp).exp()
+            pl = torch.max(-mb_adv * ratio, -mb_adv * torch.clamp(ratio, 1 - cfg.clip_coef, 1 + cfg.clip_coef)).mean()
+            vl = 0.5 * ((new_v - mb_ret) ** 2).mean()
+            loss = pl - cfg.ent_coef * ent.mean() + cfg.vf_coef * vl
+            optimizer.zero_grad(); loss.backward()
+            torch.nn.utils.clip_grad_norm_(agent.parameters(), cfg.max_grad_norm)
+            optimizer.step()
 
 
 def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None = None,
@@ -91,13 +174,23 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
     next_done = torch.zeros(B)
     hidden = torch.zeros(1, B, z['hidden']) if gru else None
     n_updates = max(1, total // (T * B))
+    # SB3's PPO value loss is F.mse_loss(...) with no 1/2 factor, while
+    # ppo_core's clipped value loss keeps an explicit 0.5x (matching the
+    # original DeepRacer update rule -- see src/ppo_core.py). Doubling
+    # vf_coef here cancels that 0.5x so the *effective* value-loss weight in
+    # the total loss matches the zoo's vf_coef exactly. Used for both arms:
+    # the GRU update below reuses this same cfg.vf_coef.
+    vf_coef = 2 * z['vf_coef']
     for update in range(n_updates):
         frac = 1.0 - update / n_updates
         optimizer.param_groups[0]['lr'] = z['learning_rate'] * (frac if z['lr_linear'] else 1.0)
         clip = z['clip_range'] * (frac if z['clip_linear'] else 1.0)
         buf = {k: [] for k in ('obs', 'actions', 'logprobs', 'rewards', 'dones', 'values')}
-        h0 = hidden.clone() if gru else None
+        if gru:
+            buf['hiddens'] = []
         for _ in range(T):
+            if gru:
+                buf['hiddens'].append(hidden.squeeze(0))  # pre-step hidden, (B, H)
             with torch.no_grad():
                 if gru:
                     action, logp, value, new_hidden = agent.act(obs, hidden)
@@ -127,11 +220,12 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
         st = {k: torch.stack(v) for k, v in buf.items()}
         adv, ret = compute_gae(st['rewards'], st['values'], st['dones'], last_value, next_done,
                                z['gamma'], z['gae_lambda'])
-        cfg = PPOConfig(clip_coef=clip, ent_coef=z['ent_coef'], vf_coef=z['vf_coef'],
+        cfg = PPOConfig(clip_coef=clip, ent_coef=z['ent_coef'], vf_coef=vf_coef,
                         max_grad_norm=z['max_grad_norm'], num_epochs=z['n_epochs'],
-                        minibatch_size=z['batch_size'], clip_value_loss=False)
+                        minibatch_size=z['batch_size'], clip_value_loss=False,
+                        normalize_advantage_per_minibatch=True)
         if gru:
-            _gru_update(agent, optimizer, st, h0, adv, ret, cfg)
+            _gru_update(agent, optimizer, st, adv, ret, cfg)
         else:
             ppo_update(agent, optimizer, {
                 'obs': st['obs'].reshape(T * B, -1), 'actions': st['actions'].reshape(-1),

@@ -23,6 +23,12 @@ class PPOConfig:
     num_epochs: int
     minibatch_size: int
     clip_value_loss: bool = True
+    # SB3 normalizes advantages per-minibatch rather than once over the whole
+    # rollout; the original DeepRacer update rule (and this module's default)
+    # normalizes once over the whole batch. False keeps every existing
+    # caller's output bit-identical -- see
+    # test_ppo_update_matches_the_pre_extraction_rule_bit_for_bit.
+    normalize_advantage_per_minibatch: bool = False
 
 
 def compute_gae(
@@ -67,7 +73,7 @@ def ppo_update(
     device = batch['obs'].device
 
     advantages = batch['advantages']
-    if advantages.numel() > 1:
+    if not cfg.normalize_advantage_per_minibatch and advantages.numel() > 1:
         # numel() == 1 skips normalization rather than dividing by a
         # single-element std (which is 0 by definition), which the original
         # rule would have turned into a nan; guarded here so the "matches the
@@ -96,6 +102,8 @@ def ppo_update(
                 )
 
             mb_adv = advantages[mb]
+            if cfg.normalize_advantage_per_minibatch and mb_adv.numel() > 1:
+                mb_adv = (mb_adv - mb_adv.mean()) / (mb_adv.std() + 1e-8)
 
             policy_loss = torch.max(
                 -mb_adv * ratio,

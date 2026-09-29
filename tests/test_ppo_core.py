@@ -280,3 +280,82 @@ def test_value_loss_clipping_can_be_turned_off():
     assert run()['value_loss'] == pytest.approx(5080.32, rel=1e-4)                 # default: clipped
     assert run(clip_value_loss=False)['value_loss'] == pytest.approx(5000.0, rel=1e-4)
     assert PPOConfig(**base).clip_value_loss is True
+
+
+def test_normalize_advantage_per_minibatch_matches_default_when_batch_is_one_minibatch():
+    # With exactly one minibatch, per-minibatch normalization sees the same
+    # set of advantages as whole-batch normalization does (just possibly in a
+    # different order), and every quantity ppo_update computes -- means,
+    # policy_loss, value_loss -- is a mean over the batch, which is invariant
+    # to the order of its terms. So the two normalization modes must agree.
+    torch.manual_seed(0)
+    agent = _TinyAgent()
+    n = 8
+    batch = {
+        'obs': torch.randn(n, 3),
+        'actions': torch.randint(0, 2, (n,)),
+        'logprobs': torch.randn(n),
+        'advantages': torch.randn(n),
+        'returns': torch.randn(n),
+        'values': torch.randn(n),
+    }
+    base = dict(clip_coef=0.2, ent_coef=0.015, vf_coef=0.5, max_grad_norm=0.5,
+                num_epochs=1, minibatch_size=n)
+
+    agent_default = copy.deepcopy(agent)
+    stats_default = ppo_update(
+        agent_default, torch.optim.Adam(agent_default.parameters(), lr=1e-2), batch, PPOConfig(**base)
+    )
+
+    agent_flag = copy.deepcopy(agent)
+    stats_flag = ppo_update(
+        agent_flag, torch.optim.Adam(agent_flag.parameters(), lr=1e-2), batch,
+        PPOConfig(**base, normalize_advantage_per_minibatch=True),
+    )
+
+    for key in ('policy_loss', 'value_loss', 'entropy', 'total_loss', 'approx_kl', 'clip_frac'):
+        assert stats_default[key] == pytest.approx(stats_flag[key], abs=1e-6), key
+
+
+def test_normalize_advantage_per_minibatch_uses_per_minibatch_statistics(monkeypatch):
+    # Freeze the actor at zero weight/bias with an all-zero obs, so its
+    # logits are always [0, 0] regardless of input: log_prob(any action) is
+    # always ln(0.5). Pick rollout-time logprobs equal to that, so ratio == 1
+    # exactly. Use SGD with lr=0 so the (still-frozen) actor never changes
+    # across minibatches/epochs, keeping ratio == 1 for the whole call. Then
+    # with clip_coef=0.2, clamp(1, 0.8, 1.2) == 1 too, so
+    # policy_loss == mean(-mb_adv) for whichever advantages land in ppo_update's
+    # last minibatch -- letting us hand-compute the expected value exactly.
+    torch.manual_seed(0)
+    agent = _TinyAgent()
+    with torch.no_grad():
+        agent.actor.weight.zero_()
+        agent.actor.bias.zero_()
+    n = 4
+    batch = {
+        'obs': torch.zeros(n, 3),
+        'actions': torch.zeros(n, dtype=torch.long),
+        'logprobs': torch.full((n,), float(np.log(0.5))),
+        'advantages': torch.tensor([1.0, 3.0, 100.0, 300.0]),
+        'returns': torch.zeros(n),
+        'values': torch.zeros(n),
+    }
+    cfg = PPOConfig(clip_coef=0.2, ent_coef=0.0, vf_coef=0.5, max_grad_norm=1e9,
+                     num_epochs=1, minibatch_size=2, normalize_advantage_per_minibatch=True)
+
+    # Pin the shuffle order so the last minibatch is deterministically [2, 3].
+    monkeypatch.setattr(torch, 'randperm', lambda n_, **kw: torch.arange(n_))
+    optimizer = torch.optim.SGD(agent.parameters(), lr=0.0)
+    stats = ppo_update(agent, optimizer, batch, cfg)
+
+    mb_adv = torch.tensor([100.0, 300.0])  # last minibatch's raw advantages
+    normalized = (mb_adv - mb_adv.mean()) / (mb_adv.std() + 1e-8)
+    expected_policy_loss = (-normalized).mean().item()
+    assert stats['policy_loss'] == pytest.approx(expected_policy_loss, abs=1e-6)
+
+    # A whole-batch normalization of the same last minibatch would use the
+    # full batch's mean/std instead, giving a different value.
+    whole = torch.tensor([1.0, 3.0, 100.0, 300.0])
+    whole_normalized = (whole - whole.mean()) / (whole.std() + 1e-8)
+    default_expected = (-whole_normalized[2:]).mean().item()
+    assert stats['policy_loss'] != pytest.approx(default_expected, abs=1e-6)
