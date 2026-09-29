@@ -49,6 +49,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import subprocess
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -166,6 +167,66 @@ def grid_t5() -> list[tuple[str, TestbedConfig, int]]:
 GRIDS = {'T1': grid_t1, 'T2': grid_t2, 'T3': grid_t3, 'T4': grid_t4, 'T5': grid_t5}
 
 
+# ---------------------------------------------------------------------------
+# Revision 8 (spec §4.4). The configuration, budget and seed count come from
+# the committed gate outputs, never from constants here. The grid refuses to
+# run (only --dry-run works) until the prereg-v8 tag exists and HEAD
+# descends from it.
+RESULTS_DIR = _TESTBED_ROOT.parent / 'results'
+
+
+def v8_inputs() -> tuple[dict, int, tuple[int, ...]]:
+    overrides = json.loads((RESULTS_DIR / 'ceiling_gate_adopted.json').read_text())['overrides']
+    budget = json.loads((RESULTS_DIR / 'learnability_gate.json').read_text())['budget']
+    n = json.loads((RESULTS_DIR / 'testbed_power.json').read_text())['n']
+    return overrides, int(budget), tuple(range(int(n)))
+
+
+def _v8_cells(cell_id: str, extra: dict) -> list[tuple[str, TestbedConfig, int]]:
+    from testbed.gates import v8_config
+    overrides, _, seeds = v8_inputs()
+    return [(cell_id, v8_config(**overrides, **extra), s) for s in seeds]
+
+
+def grid_v8_t2():
+    return [c for k in (1, 2, 3, 4) for c in _v8_cells(f'k{k}', dict(num_frames=k))]
+
+
+def grid_v8_t3():
+    arms = {
+        'sighted_k1': dict(num_frames=1, include_velocity=True),
+        'gru_k1': dict(num_frames=1, policy='gru'),
+        'ordered_k4': dict(num_frames=4),
+        'repeated_k4': dict(num_frames=4, stack_mode='repeated'),
+        'shuffled_k4': dict(num_frames=4, stack_mode='shuffled'),
+    }
+    return [c for cell, extra in arms.items() for c in _v8_cells(cell, extra)]
+
+
+def grid_v8_t4():
+    return [c for fs in (100, 150, 200)
+            for c in _v8_cells(f'severe{fs}', dict(num_frames=1, first_severe_corner_at=fs))]
+
+
+def grid_v8_t5():
+    return [c for inertia in (0.0, 0.75, 0.96) for k in (1, 4)
+            for c in _v8_cells(f'inertia{inertia}_k{k}', dict(inertia=inertia, num_frames=k))]
+
+
+GRIDS_V8 = {'T2v8': grid_v8_t2, 'T3v8': grid_v8_t3, 'T4v8': grid_v8_t4, 'T5v8': grid_v8_t5}
+
+
+def assert_preregistered() -> None:
+    tag = subprocess.run(['git', 'tag', '--list', 'prereg-v8'], capture_output=True, text=True,
+                         cwd=_TESTBED_ROOT.parent)
+    if 'prereg-v8' not in tag.stdout.split():
+        raise SystemExit('Revision 8 grid refused: tag prereg-v8 does not exist (spec §3: freeze first).')
+    anc = subprocess.run(['git', 'merge-base', '--is-ancestor', 'prereg-v8', 'HEAD'],
+                         capture_output=True, text=True, cwd=_TESTBED_ROOT.parent)
+    if anc.returncode != 0:
+        raise SystemExit('Revision 8 grid refused: HEAD does not descend from prereg-v8.')
+
+
 def result_path(sweep_dir: str, cell_id: str, seed: int) -> Path:
     return SWEEP_DIR / sweep_dir / f'{cell_id}__seed{seed}.json'
 
@@ -222,6 +283,10 @@ def _run_one(job: tuple[str, str, str, dict, int, int]) -> tuple[str, str]:
         'global_steps': result.global_steps,
         'wall_clock_seconds': wall_clock_seconds,
     }
+    if cfg.random_track:
+        from testbed.endpoint import final_window_normalized_distance
+        record['normalized_distance'] = final_window_normalized_distance(result, cfg, budget, WINDOW_FRACTION)
+
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix('.json.tmp')
     tmp_path.write_text(json.dumps(record, indent=2))
@@ -235,7 +300,8 @@ def build_jobs(
     jobs = []
     for experiment in experiments:
         sweep_dir = tag if tag is not None else experiment
-        for cell_id, cfg, seed in GRIDS[experiment]():
+        grids = GRIDS_V8 if experiment in GRIDS_V8 else GRIDS
+        for cell_id, cfg, seed in grids[experiment]():
             jobs.append((sweep_dir, experiment, cell_id, dataclasses.asdict(cfg), seed, budget))
     return jobs
 
@@ -243,11 +309,18 @@ def build_jobs(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        '--experiment', choices=list(GRIDS) + ['all'], default='all',
-        help='Which experiment to run (default: all).',
+        '--experiment', choices=list(GRIDS) + list(GRIDS_V8) + ['all'], default='all',
+        help="Which experiment to run (default: all -- the legacy T1-T5 set).",
     )
     parser.add_argument('--workers', type=int, default=DEFAULT_WORKERS)
-    parser.add_argument('--budget', type=int, default=BUDGET)
+    parser.add_argument(
+        '--budget', type=int, default=None,
+        help=(
+            'Total training timesteps per run. Default: BUDGET (2,000,000) for '
+            "legacy (T1-T5) experiments; the learnability-gate budget "
+            '(results/learnability_gate.json) for Revision 8 (v8) experiments.'
+        ),
+    )
     parser.add_argument(
         '--tag', type=str, default=None,
         help=(
@@ -272,7 +345,8 @@ def main() -> None:
     if args.dry_run:
         total = 0
         for experiment in experiments:
-            cells = GRIDS[experiment]()
+            grids = GRIDS_V8 if experiment in GRIDS_V8 else GRIDS
+            cells = grids[experiment]()
             n_cells = len({c[0] for c in cells})
             n_runs = len(cells)
             total += n_runs
@@ -280,7 +354,13 @@ def main() -> None:
         print(f'TOTAL: {total} runs')
         return
 
-    jobs = build_jobs(experiments, args.budget, tag=args.tag)
+    if any(experiment in GRIDS_V8 for experiment in experiments):
+        assert_preregistered()
+        budget = args.budget if args.budget is not None else v8_inputs()[1]
+    else:
+        budget = args.budget if args.budget is not None else BUDGET
+
+    jobs = build_jobs(experiments, budget, tag=args.tag)
     pending = [job for job in jobs if not result_path(job[0], job[2], job[4]).exists()]
     skipped = len(jobs) - len(pending)
     print(f'{len(jobs)} runs requested, {skipped} already done, {len(pending)} to run '
