@@ -1,0 +1,81 @@
+"""
+Revision 8 learnability gate (spec §4.3). PPO with the study's v2
+hyperparameters (the train() defaults) trains the SIGHTED k=1 arm of the
+adopted configuration at budgets 1M, 2M and 4M, in order, 5 seeds each. The
+smallest budget whose seed-mean endpoint is >= 0.70 x the sighted ceiling
+becomes the production budget. If 4M fails: STOP, BLOCKED.
+
+Only the sighted arm is trained here. No blind, stacked, repeated or
+shuffled arm may train before prereg-v8.
+
+    python deepracer/testbed/learnability_gate.py [--workers 5]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parent.parent
+_REPO = _ROOT.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+BUDGETS = (1_000_000, 2_000_000, 4_000_000)
+SEEDS = tuple(range(5))
+FRACTION_OF_CEILING = 0.70
+RAW = _ROOT / 'sweeps' / 'rev8' / 'learnability'
+
+
+def _run(args):
+    overrides, budget, seed = args
+    path = RAW / f'b{budget}_seed{seed}.json'
+    if path.exists():
+        return json.loads(path.read_text())
+    import torch
+    torch.set_num_threads(1)
+    from testbed.endpoint import final_window_normalized_distance
+    from testbed.gates import v8_config
+    from testbed.train import train
+    cfg = v8_config(**overrides, include_velocity=True, num_frames=1)
+    t0 = time.time()
+    result = train(cfg=cfg, total_timesteps=budget, seed=seed)
+    rec = dict(budget=budget, seed=seed, overrides=overrides,
+               endpoint=final_window_normalized_distance(result, cfg, budget),
+               episodes=len(result.episode_lengths), wall_clock_seconds=time.time() - t0)
+    RAW.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix('.json.tmp'); tmp.write_text(json.dumps(rec, indent=2)); tmp.rename(path)
+    return rec
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--workers', type=int, default=5)
+    a = p.parse_args(argv)
+    adopted = json.loads((_REPO / 'results' / 'ceiling_gate_adopted.json').read_text())
+    ceiling = adopted['ceilings']['sighted_k1']
+    threshold = FRACTION_OF_CEILING * ceiling
+    tried = []
+    for budget in BUDGETS:
+        with ProcessPoolExecutor(max_workers=a.workers) as pool:
+            recs = list(pool.map(_run, [(adopted['overrides'], budget, s) for s in SEEDS]))
+        per_seed = [r['endpoint'] for r in recs]
+        mean = sum(per_seed) / len(per_seed)
+        tried.append(dict(budget=budget, per_seed=per_seed, mean=mean))
+        print(f'budget {budget:,}: mean endpoint {mean:.3f} (threshold {threshold:.3f})')
+        if mean >= threshold:
+            out = dict(budget=budget, per_seed=per_seed, mean=mean, ceiling=ceiling,
+                       threshold=threshold, passed=True, tried=tried)
+            (_REPO / 'results' / 'learnability_gate.json').write_text(json.dumps(out, indent=2))
+            return 0
+    out = dict(budget=None, ceiling=ceiling, threshold=threshold, passed=False, tried=tried)
+    (_REPO / 'results' / 'learnability_gate.json').write_text(json.dumps(out, indent=2))
+    print('BLOCKED: sighted PPO did not reach 0.70 x ceiling by 4M steps (spec §4.3). STOP.')
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
