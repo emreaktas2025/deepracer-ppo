@@ -1,9 +1,9 @@
 revision,date,commit,what_changed,outcome_data_seen,kind
-1,2026-09-08,83a2111,original testbed design,False,instrument
+1,2026-09-08,3b4363d,original testbed design,False,instrument
 2,2026-09-08,83a2111,redesign so the testbed instantiates its pathology (C1-C3),False,instrument
 3,2026-09-08,eb08062,corrected braking invariant; testbed endpoint = finish rate,False,instrument+endpoint
 4,2026-09-08,5288109,pre-register sweep budget; restate T1-T5 on finish rate,False,endpoint
-5,2026-09-08,e548aaf,budget measured at 2M; flag that may refute H_obs,False,instrument
+5,2026-09-08,e548aaf,budget measured at 2M; flag that may refute H_obs,True,instrument
 6,2026-09-09,0c00fc0,"grid tested the instrument, not the hypothesis; cap 400; trained-agent gate",True,instrument+threshold
 7,2026-09-09,60d81d7,retract Revision 6's crash-rate gate; control-contrast gate,True,threshold
 8,2026-09-27,d7c6172,"ceiling-gated testbed, benchmarks, 700K DeepRacer cells with P and F; pre-freeze amendments in §0.6",True,instrument+threshold

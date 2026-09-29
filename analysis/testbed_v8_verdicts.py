@@ -28,8 +28,13 @@ def t2(records, rng) -> dict:
                 prediction_holds=sup['holds'] and eq3['holds'] and eq4['holds'])
 
 
-def t3(records, rng) -> dict:
-    k1 = _nd(records, 'k1') if 'k1' in records else None
+def t3(records, rng, k1_records=None) -> dict:
+    if 'k1' in records:
+        k1 = _nd(records, 'k1')
+    elif k1_records is not None:
+        k1 = [r['normalized_distance'] for r in k1_records]
+    else:
+        raise ValueError("T3 needs the blind k=1 baseline (T2v8's k1 cell)")
     rep = stats.equivalent(_nd(records, 'repeated_k4'), k1, MARGIN, rng)
     sups = {c: stats.superior(_nd(records, c), k1, rng) for c in ('ordered_k4', 'sighted_k1', 'gru_k1')}
     pv = {c: stats.bootstrap_pvalue_greater(_nd(records, c), k1, rng=rng) for c in sups}
@@ -41,9 +46,10 @@ def t3(records, rng) -> dict:
 
 
 def t4(records, rng) -> dict:
-    rates = [r['crash_rate_final_window'] for recs in records.values() for r in recs]
-    if min(np.mean([r['crash_rate_final_window'] for r in recs]) for recs in records.values()) < 0.05:
-        return dict(status='not testable', min_arm_crash_rate=float(min(rates)))
+    arm_means = {cell: float(np.mean([r['crash_rate_final_window'] for r in recs]))
+                 for cell, recs in records.items()}
+    if min(arm_means.values()) < 0.05:
+        return dict(status='not testable', min_arm_crash_rate=min(arm_means.values()))
     xs, ys = [], []
     for cell, recs in records.items():
         c = float(cell.replace('severe', ''))

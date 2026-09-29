@@ -20,8 +20,16 @@ def build(spec_paths, classification) -> list[dict]:
     rows = []
     for c in classification:
         n = c['revision']
-        log = _git('log', '--reverse', '--format=%h %ad', '--date=short', '-S', f'Revision {n}',
-                   '--', *[str(p) for p in spec_paths])
+        if n == 1:
+            # "Revision 1" was a label applied retroactively -- a plain -S
+            # search for it finds Revision 2's commit (the first one that
+            # actually contains the string), not the original design's. Use
+            # the commit that created the spec file instead.
+            log = _git('log', '--diff-filter=A', '--follow', '--format=%h %ad', '--date=short',
+                       '--', str(spec_paths[0]))
+        else:
+            log = _git('log', '--reverse', '--format=%h %ad', '--date=short', '-S', f'Revision {n}',
+                       '--', *[str(p) for p in spec_paths])
         first = log.splitlines()[0].split() if log else [None, None]
         rows.append(dict(revision=n, date=first[1], commit=c.get('commit') or first[0],
                          what_changed=c['summary'], outcome_data_seen=bool(c['outcome_data_seen']),

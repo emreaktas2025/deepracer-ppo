@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from analysis import testbed_v8_verdicts as tv
 
@@ -20,6 +21,21 @@ def test_t3_capacity_control():
     assert tv.t3(good, np.random.default_rng(0))['prediction_holds']
     bad = dict(good, repeated_k4=_cells({'x': 0.9})['x'])
     assert not tv.t3(bad, np.random.default_rng(0))['prediction_holds']
+
+
+def test_t3_uses_external_k1_baseline_when_grid_has_none():
+    t3_only = _cells({'repeated_k4': 0.6, 'ordered_k4': 0.95, 'sighted_k1': 0.96,
+                       'gru_k1': 0.9, 'shuffled_k4': 0.8})
+    k1_records = _cells({'k1': 0.6})['k1']
+    r = tv.t3(t3_only, np.random.default_rng(0), k1_records=k1_records)
+    assert r['prediction_holds']
+
+
+def test_t3_raises_without_any_k1_baseline():
+    t3_only = _cells({'repeated_k4': 0.6, 'ordered_k4': 0.95, 'sighted_k1': 0.96,
+                       'gru_k1': 0.9, 'shuffled_k4': 0.8})
+    with pytest.raises(ValueError, match="k=1"):
+        tv.t3(t3_only, np.random.default_rng(0))
 
 
 def test_t5_follows_the_ceiling_predictions():

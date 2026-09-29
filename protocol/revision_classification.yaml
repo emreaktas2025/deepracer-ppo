@@ -4,7 +4,7 @@
 - {revision: 2, summary: "redesign so the testbed instantiates its pathology (C1-C3)", outcome_data_seen: false, kind: instrument, commit: null}
 - {revision: 3, summary: "corrected braking invariant; testbed endpoint = finish rate", outcome_data_seen: false, kind: instrument+endpoint, commit: null}
 - {revision: 4, summary: "pre-register sweep budget; restate T1-T5 on finish rate", outcome_data_seen: false, kind: endpoint, commit: null}
-- {revision: 5, summary: "budget measured at 2M; flag that may refute H_obs", outcome_data_seen: false, kind: instrument, commit: null}
+- {revision: 5, summary: "budget measured at 2M; flag that may refute H_obs", outcome_data_seen: true, kind: instrument, commit: null}
 - {revision: 6, summary: "grid tested the instrument, not the hypothesis; cap 400; trained-agent gate", outcome_data_seen: true, kind: instrument+threshold, commit: null}
 - {revision: 7, summary: "retract Revision 6's crash-rate gate; control-contrast gate", outcome_data_seen: true, kind: threshold, commit: null}
 - {revision: 8, summary: "ceiling-gated testbed, benchmarks, 700K DeepRacer cells with P and F; pre-freeze amendments in §0.6", outcome_data_seen: true, kind: instrument+threshold, commit: null}
