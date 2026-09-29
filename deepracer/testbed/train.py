@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
+from typing import Callable
 
 import numpy as np
 import torch
@@ -45,6 +46,11 @@ class TrainResult:
     # to get crash positions specifically; unfiltered it includes finishes
     # (should sit near length-1) and cap truncations (short of it).
     episode_end_positions: list[int] = field(default_factory=list)
+    # Revision 8: the credited distance (endpoint numerator) and the episode's
+    # track seed (for the per-track reference denominator), parallel to
+    # episode_lengths.
+    episode_distances: list[float] = field(default_factory=list)
+    episode_track_seeds: list = field(default_factory=list)
     global_steps: int = 0
 
 
@@ -143,6 +149,22 @@ def mean_crash_position(positions: list[int], terminated: list[bool]) -> float |
     return float(np.mean(crashed_positions))
 
 
+def timeout_bootstrap(
+    reward: float, terminated: bool, truncated: bool, cap_mode: str, gamma: float,
+    final_value: Callable[[], float],
+) -> float:
+    """
+    Revision 8 (spec §4.1; Pardo et al., ICML 2018). When the step cap cuts
+    off an episode that did not crash, the cap is a time-out, not a terminal
+    state. The return target bootstraps through it: r + gamma * V(s_final).
+    The step is still marked done for GAE, so nothing is counted twice.
+    cap_mode='terminal' (Revisions 1-7) returns the reward unchanged.
+    """
+    if cap_mode == 'timeout' and truncated and not terminated:
+        return reward + gamma * final_value()
+    return reward
+
+
 def train(
     cfg: TestbedConfig,
     total_timesteps: int,
@@ -160,6 +182,8 @@ def train(
     minibatch_size: int = 128,
     log_dir: str | None = None,
 ) -> TrainResult:
+    if cfg.cap_mode not in ('terminal', 'timeout'):
+        raise ValueError(f"cfg.cap_mode must be 'terminal' or 'timeout', got {cfg.cap_mode!r}")
     if cfg.policy == 'gru':
         # T3's third route to velocity (spec §5.1) needs a hidden state
         # carried across the whole episode, which src/ppo_core.py's shared,
@@ -234,7 +258,12 @@ def train(
             observation, reward, terminated, truncated, info = env.step(
                 int(action.item())
             )
-            rew_buf[step] = float(reward)
+
+            def _final_value(obs=observation):
+                with torch.no_grad():
+                    return float(agent.get_value(torch.tensor(obs, dtype=torch.float32).unsqueeze(0)).item())
+            rew_buf[step] = timeout_bootstrap(float(reward), terminated, truncated, cfg.cap_mode,
+                                              gamma, _final_value)
             done = terminated or truncated
 
             if done:
@@ -246,6 +275,8 @@ def train(
                     result.episode_terminated.append(bool(terminated))
                     result.episode_finished.append(bool(episode.get('finished', False)))
                     result.episode_end_positions.append(int(episode.get('position', -1)))
+                    result.episode_distances.append(float(episode.get('distance', 0.0)))
+                    result.episode_track_seeds.append(episode.get('track_seed'))
                     if writer:
                         writer.add_scalar(
                             'charts/episodic_length', episode['l'],
@@ -470,7 +501,11 @@ def _train_gru(
             observation, reward, terminated, truncated, info = env.step(
                 int(action.item())
             )
-            rew_buf[step] = float(reward)
+
+            def _final_value(obs=observation, hidden=next_hidden):
+                return float(agent.value_of(torch.tensor(obs, dtype=torch.float32).unsqueeze(0), hidden).item())
+            rew_buf[step] = timeout_bootstrap(float(reward), terminated, truncated, cfg.cap_mode,
+                                              gamma, _final_value)
             done = terminated or truncated
 
             if done:
@@ -482,6 +517,8 @@ def _train_gru(
                     result.episode_terminated.append(bool(terminated))
                     result.episode_finished.append(bool(episode.get('finished', False)))
                     result.episode_end_positions.append(int(episode.get('position', -1)))
+                    result.episode_distances.append(float(episode.get('distance', 0.0)))
+                    result.episode_track_seeds.append(episode.get('track_seed'))
                     if writer:
                         writer.add_scalar(
                             'charts/episodic_length', episode['l'],
