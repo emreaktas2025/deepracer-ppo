@@ -57,3 +57,10 @@ def test_stacked_and_repeated_arms_have_the_same_dimension():
     b.reset(seed=0)
     obs, *_ = b.step(0)
     np.testing.assert_array_equal(obs, np.tile(obs[-2:], 4))
+
+
+def test_lunarlander_mask_keeps_position_angle_and_legs():
+    import gymnasium as gym
+    raw = gym.make('LunarLander-v3'); full_obs, _ = raw.reset(seed=5)
+    obs, _ = make_env('LunarLander-v3', 'masked_k1', seed=5).reset(seed=5)
+    np.testing.assert_array_equal(obs, full_obs[[0, 1, 4, 6, 7]].astype(np.float32))
