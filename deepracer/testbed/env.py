@@ -17,7 +17,7 @@ from gymnasium import spaces
 
 from src.framestack import StackBuffer
 from testbed.dynamics import SPEED_TIERS, is_crash, step_speed
-from testbed.observation import observation_dim, observe
+from testbed.observation import NUM_RAYS, observation_dim, observe
 from testbed.track import make_track
 
 
@@ -56,6 +56,13 @@ class TestbedConfig:
     # around. train.py dispatches on it; the environment itself is unaffected.
     policy: str = 'mlp'          # 'mlp' or 'gru'
 
+    # Revision 8 (spec §4.1). Every default reproduces Revisions 1-7 exactly
+    # (tests/test_testbed_legacy_golden.py).
+    num_rays: int = NUM_RAYS
+    ray_scale: float = 1.0
+    texture_period: float | None = None
+    stack_mode: str | None = None      # None: 'shuffled' if shuffle_frames else 'ordered'
+
     # Not a pytest test class — it just happens to start with "Test". Silences
     # PytestCollectionWarning without renaming the (already widely-used) class.
     __test__ = False
@@ -69,13 +76,16 @@ class RacingTestbedEnv(gym.Env):
         if cfg.reward not in ('absolute', 'ratio'):
             raise ValueError(f"reward must be 'absolute' or 'ratio', got {cfg.reward}")
         self.cfg = cfg
-        self._per_frame_dim = observation_dim(cfg.include_velocity)
+        self._per_frame_dim = observation_dim(
+            cfg.include_velocity, cfg.num_rays, cfg.texture_period is not None
+        )
         self._rng = np.random.default_rng(cfg.seed)
         self._stack = StackBuffer(
             per_frame_dim=self._per_frame_dim,
             num_frames=cfg.num_frames,
             shuffle=cfg.shuffle_frames,
             rng=self._rng,
+            mode=cfg.stack_mode,
         )
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf,
@@ -96,7 +106,9 @@ class RacingTestbedEnv(gym.Env):
 
     def _frame(self) -> np.ndarray:
         return observe(
-            self._track, self._position, self._speed, self.cfg.include_velocity
+            self._track, self._position, self._speed, self.cfg.include_velocity,
+            num_rays=self.cfg.num_rays, ray_scale=self.cfg.ray_scale,
+            texture_period=self.cfg.texture_period, position_f=self._position_f,
         )
 
     def _progress_pct(self) -> float:
