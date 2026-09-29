@@ -31,3 +31,17 @@ def test_pass_rule_is_twenty_percent():
     assert passes(34.0, 30.0) and passes(34.0, 40.0)
     assert not passes(34.0, 26.0) and not passes(34.0, 42.0)
     assert not passes(math.inf, 34.0)
+
+
+def test_duplicate_waypoints_are_removed_before_curvature():
+    """A consecutively-duplicated waypoint (as a corrupted track file might have)
+    must not change the prediction: it should be collapsed back to the single
+    point, not left in to zero the Menger curvature at that vertex."""
+    base = _circle(n=60, r=5.0)
+    spike = (0.05, 0.0)             # a single sharp corner poked into the circle
+    once = base[:30] + [spike] + base[30:]
+    twice = base[:30] + [spike, spike] + base[30:]      # the same corner, duplicated
+    got_once = predicted_plateau_steps(once, min_radius_m=2.6, step_dist_m=0.08)
+    got_twice = predicted_plateau_steps(twice, min_radius_m=2.6, step_dist_m=0.08)
+    assert math.isfinite(got_once)
+    assert got_twice == pytest.approx(got_once)

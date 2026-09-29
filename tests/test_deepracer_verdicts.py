@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from analysis import deepracer_verdicts as dv
 
@@ -54,6 +55,63 @@ def test_h_obs_pattern_is_recognised():
             'E': _cell(lambda t: 34), 'B': _cell(lambda t: 36), 'F': _cell(lambda t: 34)}
     v = dv.cell_verdicts(runs)
     comps = dv.comparisons(runs, np.random.default_rng(0))
-    table = dv.hypothesis_table(v, comps)
+    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
     assert table['H_obs']['consistent'] and not table['H_reward']['consistent']
     assert not table['H_dones']['consistent']
+
+
+def test_h_obs_inconsistent_when_b_also_escapes():
+    """B escapes while A and D escape and E, F stay flat: H_obs's "B at most a
+    small effect" clause (B does not escape) is violated, so H_obs is inconsistent
+    even though every other H_obs clause holds."""
+    esc = lambda t: 34 if t < 300_000 else 100
+    runs = {'C': _cell(lambda t: 34), 'P': _cell(esc), 'A': _cell(esc), 'D': _cell(esc),
+            'E': _cell(lambda t: 34), 'B': _cell(esc), 'F': _cell(lambda t: 34)}
+    v = dv.cell_verdicts(runs)
+    comps = dv.comparisons(runs, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
+    assert not table['H_obs']['consistent']
+
+
+def test_h_capacity_inconsistent_when_d_stays_with_c():
+    """D stays at C's level while A and E escape: D is not between C and A
+    (it's equal to C), so H_capacity is inconsistent."""
+    esc = lambda t: 34 if t < 300_000 else 100
+    runs = {'C': _cell(lambda t: 34), 'P': _cell(esc), 'A': _cell(esc), 'D': _cell(lambda t: 34),
+            'E': _cell(esc), 'B': _cell(lambda t: 34), 'F': _cell(lambda t: 34)}
+    v = dv.cell_verdicts(runs)
+    comps = dv.comparisons(runs, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
+    assert not table['H_capacity']['consistent']
+
+
+def test_h_capacity_consistent_when_d_lies_between_c_and_a():
+    """D lies between C and A (a mid-level plateau shift) while A and E escape:
+    H_capacity holds."""
+    esc_a = lambda t: 34 if t < 300_000 else 100
+    mid_d = lambda t: 34 if t < 300_000 else 65
+    runs = {'C': _cell(lambda t: 34), 'P': _cell(esc_a), 'A': _cell(esc_a), 'D': _cell(mid_d),
+            'E': _cell(esc_a), 'B': _cell(lambda t: 34), 'F': _cell(lambda t: 34)}
+    v = dv.cell_verdicts(runs)
+    comps = dv.comparisons(runs, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
+    assert table['H_capacity']['consistent']
+
+
+def test_refuses_run_that_stopped_short():
+    runs = {'C': _cell(lambda t: 34), 'P': _cell(lambda t: 34 if t < 400_000 else 100)}
+    runs['C'][0] = dict(zip(('end_steps', 'lengths'), _episodes(lambda t: 34, budget=450_000)))
+    with pytest.raises(ValueError):
+        dv.cell_verdicts(runs)
+
+
+def test_refuses_cell_with_wrong_seed_count():
+    runs = {'C': _cell(lambda t: 34, n=4), 'P': _cell(lambda t: 34 if t < 400_000 else 100)}
+    with pytest.raises(ValueError):
+        dv.cell_verdicts(runs)
+
+
+def test_comparisons_raises_on_missing_family_cell():
+    runs = {'C': _cell(lambda t: 34), 'A': _cell(lambda t: 34)}   # D, E, B, F missing
+    with pytest.raises(ValueError):
+        dv.comparisons(runs, np.random.default_rng(0))

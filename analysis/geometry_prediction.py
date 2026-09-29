@@ -11,7 +11,7 @@ directions of the steps a top-tier car needs to reach the first waypoint
 whose radius is below that minimum turning radius. It passes if cell C's
 IQM endpoint lies within +-20% of it.
 
-    python -m analysis.geometry_prediction <probe_geometry_summary.json>
+    python -m analysis.geometry_prediction <geometry.csv>
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ import numpy as np
 from analysis.phase2a_geometry_check import waypoint_curvatures
 
 REPO = Path(__file__).resolve().parents[1]
+DEDUPE_EPS_M = 1e-9
 
 
 def _steps_to_first_limit(radius: np.ndarray, seg: np.ndarray, start: int, direction: int,
@@ -56,8 +57,25 @@ def _xy(p) -> tuple[float, float]:
     return float(p[0]), float(p[1])
 
 
+def _dedupe_consecutive(pts: list[tuple[float, float]], eps: float = DEDUPE_EPS_M) -> list[tuple[float, float]]:
+    """
+    Drop consecutive duplicate waypoints, and a duplicate closing point equal to
+    the first (some track/probe exports repeat a waypoint, or close the loop by
+    repeating its start). A repeated point makes one side of the Menger-curvature
+    triangle zero length, which zeros the reported curvature at that vertex --
+    exactly where a real corner may be.
+    """
+    out: list[tuple[float, float]] = []
+    for p in pts:
+        if not out or math.dist(out[-1], p) > eps:
+            out.append(p)
+    if len(out) > 1 and math.dist(out[0], out[-1]) <= eps:
+        out.pop()
+    return out
+
+
 def predicted_plateau_steps(waypoints, min_radius_m: float, step_dist_m: float) -> float:
-    pts = [_xy(p) for p in waypoints]
+    pts = _dedupe_consecutive([_xy(p) for p in waypoints])
     # waypoint_curvatures (phase2a_geometry_check) expects {'x', 'y'} dicts; rebuild them
     # here so this also accepts the plain (x, y) pairs the tests use.
     curv = waypoint_curvatures([dict(x=x, y=y) for x, y in pts])
@@ -72,18 +90,32 @@ def passes(predicted: float, observed_c_iqm: float, tol: float = 0.20) -> bool:
 
 
 def main(argv) -> None:
-    summary = json.loads(Path(argv[1]).read_text())
+    from analysis.probe_geometry import summarize
+
+    summary = summarize(argv[1])           # the probe writes no JSON; summarize its raw geometry.csv
     # reInvent2019_wide.json: {'track_name', 'num_waypoints', 'track_width_estimate',
     # 'corner_apex_indices', 'waypoints': [{'idx', 'x', 'y', 'heading', ...}, ...]} --
     # adapted from the brief's 'center_line' guess to this track file's real structure.
     wp = json.loads((REPO / 'deepracer' / 'configs' / 'racing_lines' / 'reInvent2019_wide.json').read_text())
     waypoints = wp['waypoints']
+
     top = max(r['speed_cmd'] for r in summary)
-    radii = [x for r in summary if r['speed_cmd'] == top and r['steer_cmd'] != 0
-             for x in (r.get('radius_m'), r.get('radius_hr_m')) if x]
-    step = [r['step_dist_m'] for r in summary if r['speed_cmd'] == top and r['step_dist_m']]
-    out = dict(min_radius_m=min(radii), step_dist_m=float(np.median(step)),
-               predicted_steps=predicted_plateau_steps(waypoints, min(radii), float(np.median(step))),
+    top_tier = [r for r in summary if r['speed_cmd'] == top]
+    # The minimum turning radius of the top speed tier is set by its sharpest turn,
+    # not averaged/min'd loosely over every top-tier action.
+    action = max(top_tier, key=lambda r: abs(r['steer_cmd']))
+    radii = [x for x in (action.get('radius_m'), action.get('radius_hr_m')) if x is not None]
+    if not radii:
+        raise SystemExit(
+            f"no measured turning radius (radius_m/radius_hr_m) for action {action['action']} "
+            f"(speed_cmd={action['speed_cmd']}, steer_cmd={action['steer_cmd']}), "
+            'the top-tier action with the largest |steer_cmd|')
+    min_radius = min(radii)
+    step = [r['step_dist_m'] for r in top_tier if r['step_dist_m']]
+    step_dist = float(np.median(step)) if step else float(action['step_dist_m'])
+
+    out = dict(min_radius_m=min_radius, radius_action=action['action'], step_dist_m=step_dist,
+               predicted_steps=predicted_plateau_steps(waypoints, min_radius, step_dist),
                tolerance=0.20)
     (REPO / 'results').mkdir(exist_ok=True)
     (REPO / 'results' / 'geometry_prediction.json').write_text(json.dumps(out, indent=2))

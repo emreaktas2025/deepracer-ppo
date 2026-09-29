@@ -23,6 +23,8 @@ BIN = 30_000
 BUDGET = 700_000
 FAMILY = ('A', 'D', 'E', 'B', 'F')     # each vs C, Holm-corrected
 EQ_MARGIN_STEPS = 10.0
+MIN_FINAL_STEP = 690_000               # spec §6: no early stopping
+REQUIRED_SEEDS = 5
 
 
 def bin_means(end_steps, lengths, budget: int = BUDGET) -> list[float]:
@@ -35,7 +37,11 @@ def bin_means(end_steps, lengths, budget: int = BUDGET) -> list[float]:
 
 
 def seed_criteria(end_steps, lengths, budget: int = BUDGET) -> dict:
-    b = [x for x in bin_means(end_steps, lengths, budget) if not np.isnan(x)]
+    # Keep NaN (empty) bins in place rather than dropping them: every comparison
+    # below is False against NaN, so an empty bin correctly fails plateau/secondary
+    # and -- crucially -- cannot bridge two otherwise-nonadjacent bins into a false
+    # "two consecutive bins" escape_primary reading.
+    b = bin_means(end_steps, lengths, budget)
     plateau = bool(b) and all(28 <= x <= 42 for x in b) and (b[-1] - b[0] < 5)
     primary = any(b[i] > 50 and b[i + 1] > 50 for i in range(len(b) - 1))
     secondary = bool(b) and (b[-1] - b[0] > 15)
@@ -49,7 +55,32 @@ def endpoint(end_steps, lengths, budget: int = BUDGET, fraction: float = 0.1) ->
     return float(lengths[m].mean()) if m.any() else float(lengths[-1])
 
 
+def _check_runs_complete(runs: dict) -> None:
+    """
+    Spec §6: no early stopping. A run that stopped short, or a cell missing a
+    seed, is a protocol deviation (recorded in `protocol/deviations.yaml`), not
+    a silently-analysed data point -- refuse instead of computing a verdict on it.
+    """
+    bad_runs, bad_cells = [], []
+    for cell, seeds in runs.items():
+        if len(seeds) != REQUIRED_SEEDS:
+            bad_cells.append(f'{cell} (n={len(seeds)})')
+        for i, r in enumerate(seeds):
+            end_steps = np.asarray(r['end_steps'])
+            last = int(end_steps[-1]) if end_steps.size else 0
+            if last < MIN_FINAL_STEP:
+                bad_runs.append(f'{cell}_seed{i} (last global_step={last})')
+    if bad_runs or bad_cells:
+        parts = []
+        if bad_runs:
+            parts.append('incomplete runs (last global_step < %d): %s' % (MIN_FINAL_STEP, ', '.join(bad_runs)))
+        if bad_cells:
+            parts.append('cells without %d seeds: %s' % (REQUIRED_SEEDS, ', '.join(bad_cells)))
+        raise ValueError('; '.join(parts))
+
+
 def cell_verdicts(runs: dict) -> dict:
+    _check_runs_complete(runs)
     out = {}
     for cell, seeds in runs.items():
         crit = [seed_criteria(r['end_steps'], r['lengths']) for r in seeds]
@@ -63,26 +94,33 @@ def cell_verdicts(runs: dict) -> dict:
 
 
 def comparisons(runs: dict, rng) -> dict:
+    missing = [c for c in FAMILY + ('C',) if c not in runs]
+    if missing:
+        raise ValueError(f"comparisons: missing cell(s) required for the Holm family: {', '.join(missing)}")
     ep = {c: [endpoint(r['end_steps'], r['lengths']) for r in s] for c, s in runs.items()}
-    fam = {c: stats.superior(ep[c], ep['C'], rng) for c in FAMILY if c in ep and 'C' in ep}
+    fam = {c: stats.superior(ep[c], ep['C'], rng) for c in FAMILY}
     pvals = {c: stats.bootstrap_pvalue_greater(ep[c], ep['C'], rng=rng) for c in fam}
     holm = stats.holm(pvals) if pvals else {}
     for c in fam:
         fam[c].update(p=pvals[c], holm_significant=holm[c])
-    da = stats.equivalent(ep['D'], ep['A'], EQ_MARGIN_STEPS, rng) if 'D' in ep and 'A' in ep else None
+    da = stats.equivalent(ep['D'], ep['A'], EQ_MARGIN_STEPS, rng)
     return dict(family=fam, d_equiv_a=da)
 
 
-def hypothesis_table(v: dict, comps: dict) -> dict:
+def hypothesis_table(v: dict, comps: dict, rng) -> dict:
     esc = lambda c: v.get(c, {}).get('escapes', False)
     d_eq_a = bool(comps['d_equiv_a'] and comps['d_equiv_a']['holds'])
+    # H_capacity's "D between C and A" = D's endpoint IQM strictly between C's and
+    # A's: superior(D, C) holds AND superior(A, D) holds (each its own bootstrap CI).
+    d_between = bool('C' in v and 'D' in v and 'A' in v and
+                      stats.between(v['C']['endpoints'], v['D']['endpoints'], v['A']['endpoints'], rng)['holds'])
     return {
         'H_obs': dict(consistent=v['gates_pass'] and esc('A') and esc('D') and d_eq_a
-                      and not esc('E') and not esc('F'),
-                      predicted='C plateaus; A,D escape and are equivalent; E, F do not escape; B at most small'),
+                      and not esc('E') and not esc('F') and not esc('B'),
+                      predicted='C plateaus; A,D escape and are equivalent; E, F, B do not escape'),
         'H_reward': dict(consistent=v['gates_pass'] and esc('B') and not esc('A'),
                          predicted='B escapes; A does not'),
-        'H_capacity': dict(consistent=v['gates_pass'] and esc('E') and esc('A'),
+        'H_capacity': dict(consistent=v['gates_pass'] and esc('E') and esc('A') and d_between,
                            predicted='E escapes with A; D between C and A'),
         'H_dones': dict(consistent=v['gates_pass'] and esc('F'), predicted='F escapes'),
         'none': dict(consistent=v['gates_pass'] and not any(esc(c) for c in 'ADEBF'),

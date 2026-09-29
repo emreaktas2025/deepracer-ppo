@@ -4,9 +4,15 @@
   "window_mean": 35.198356807511736,
   "within_seed_sd_of_window_mean": 0.5564912674471839,
   "mde_steps": {
-    "x1": 1.1129825348943678,
-    "x3": 3.3389476046831037,
-    "x10": 11.129825348943678
+    "x1": 1.2521053517561638,
+    "x3": 3.7563160552684915,
+    "x10": 12.521053517561638
   },
-  "note": "between-seed variance is not identifiable from one archived seed; bracketed at 1x/3x/10x"
+  "ci": 0.98,
+  "n": 5,
+  "power": 0.8,
+  "sims": 400,
+  "n_boot": 500,
+  "grid_step": 0.25,
+  "note": "between-seed variance is not identifiable from one archived seed, so the seed SD is bracketed at 1x/3x/10x of the archived within-seed noise; the MDE is computed at the strictest Holm step (one-sided alpha=0.01) for the 5-member family, so a non-significant comparison at any Holm step is read against these bracketed values"
 }
