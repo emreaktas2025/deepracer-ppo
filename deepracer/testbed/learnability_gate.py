@@ -8,6 +8,14 @@ becomes the production budget. If 4M fails: STOP, BLOCKED.
 Only the sighted arm is trained here. No blind, stacked, repeated or
 shuffled arm may train before prereg-v8.
 
+Resumable: each (budget, seed)'s raw result is cached under `RAW`, and
+skipped when present -- but only if the cached record's `provenance`
+(adopted overrides/base config/budget/seed) matches this run's. A stale or
+foreign cache entry (e.g. left over from a run against a since-changed
+adopted configuration) is refused rather than silently reused, since
+silently trusting it could mix a seed's result from the wrong configuration
+into the mean (mirrors ceiling_search.py's provenance check, fd7e8dd).
+
     python deepracer/testbed/learnability_gate.py [--workers 5]
 """
 from __future__ import annotations
@@ -24,17 +32,43 @@ _REPO = _ROOT.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from testbed.gates import BASE_V8  # noqa: E402
+
 BUDGETS = (1_000_000, 2_000_000, 4_000_000)
 SEEDS = tuple(range(5))
 FRACTION_OF_CEILING = 0.70
 RAW = _ROOT / 'sweeps' / 'rev8' / 'learnability'
 
 
+def _provenance(overrides: dict, budget: int, seed: int) -> dict:
+    """What a raw cache entry must match to be trusted: the adopted
+    overrides (JSON round-tripped so tuple-vs-list never causes a false
+    mismatch against a record loaded back from disk), the base config,
+    budget and seed."""
+    return dict(overrides=json.loads(json.dumps(overrides)),
+                base_v8=json.loads(json.dumps(BASE_V8)), budget=budget, seed=seed)
+
+
+def _provenance_diff(cached: dict, current: dict) -> list[str]:
+    keys = sorted(set(cached) | set(current))
+    return [k for k in keys if cached.get(k) != current.get(k)]
+
+
 def _run(args):
     overrides, budget, seed = args
+    provenance = _provenance(overrides, budget, seed)
     path = RAW / f'b{budget}_seed{seed}.json'
     if path.exists():
-        return json.loads(path.read_text())
+        rec = json.loads(path.read_text())
+        cached_prov = rec.get('provenance')
+        if cached_prov != provenance:
+            diff = _provenance_diff(cached_prov or {}, provenance)
+            raise SystemExit(
+                f"Cached raw file '{path}' has provenance that does not match this run "
+                f"(differing keys: {diff}); refusing to reuse or overwrite it. Delete it "
+                f"manually if this cache entry is no longer needed."
+            )
+        return rec
     import torch
     torch.set_num_threads(1)
     from testbed.endpoint import final_window_normalized_distance
@@ -45,7 +79,8 @@ def _run(args):
     result = train(cfg=cfg, total_timesteps=budget, seed=seed)
     rec = dict(budget=budget, seed=seed, overrides=overrides,
                endpoint=final_window_normalized_distance(result, cfg, budget),
-               episodes=len(result.episode_lengths), wall_clock_seconds=time.time() - t0)
+               episodes=len(result.episode_lengths), wall_clock_seconds=time.time() - t0,
+               provenance=provenance)
     RAW.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.json.tmp'); tmp.write_text(json.dumps(rec, indent=2)); tmp.rename(path)
     return rec
