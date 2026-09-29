@@ -52,13 +52,17 @@ def test_blind_speed_decoding_is_weaker_than_sighted():
 
 @pytest.mark.slow
 def test_optimiser_learns_the_sighted_class_on_an_easy_track():
-    # Review Focus 3: the optimiser must be able to find a good policy where one exists
+    # Review Focus 3: the optimiser must be able to find a good policy where one exists.
+    # num_rays=52 keeps the ray horizon (>48 cells) past the ~48-cell braking distance,
+    # so the information ceiling here is not the bottleneck (fix round 1).
     from dataclasses import replace
     from testbed.ceiling import OptimizerConfig
     torch.set_num_threads(4)
-    cfg = _v8(max_episode_steps=200, mean_corner_spacing=80.0)
-    opt = replace(OptimizerConfig(), total_steps=5_000_000, n_envs=256)
+    cfg = _v8(max_episode_steps=200, mean_corner_spacing=80.0, num_rays=52)
+    opt = replace(OptimizerConfig(), total_steps=10_000_000)
     agent = train_class_policy(cfg, 'sighted_k1', opt, seed=0)
     seeds = list(range(800, 864))
     d = evaluate_class_policy(cfg, 'sighted_k1', agent, seeds, greedy=True)
-    assert np.mean(d / reference_distances(cfg, seeds)) > 0.85
+    ratio = np.mean(d / reference_distances(cfg, seeds))
+    print(f'ratio={ratio}')
+    assert ratio > 0.85, f'ratio={ratio}'

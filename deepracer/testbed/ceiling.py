@@ -13,6 +13,12 @@ classes (see gates.py).
 The optimiser uses the study's PPO core (compute_gae and ppo_update run
 unchanged on (T, B) batches), but not the study's hyperparameters: it is an
 instrument, not an arm.
+
+Step rewards are scaled by `OptimizerConfig.reward_scale` before GAE and the
+update: positive scaling leaves optimal policies unchanged, but raw
+per-step rewards of ~64 swamp the policy gradient under the shared
+`clip_grad_norm` with the value gradient (fix round 1: value grad ~34 vs.
+policy grad ~0.046, starving the policy of gradient signal).
 """
 from __future__ import annotations
 
@@ -53,10 +59,12 @@ class OptimizerConfig:
     gamma: float = 0.99
     lam: float = 0.95
     clip: float = 0.2
-    hidden: int = 64
+    hidden: int = 256
+    reward_scale: float = 0.01
 
 
-SMOKE_OPTIMIZER = OptimizerConfig(total_steps=16_384, n_envs=64, rollout=64, minibatch=1024)
+SMOKE_OPTIMIZER = OptimizerConfig(total_steps=16_384, n_envs=64, rollout=64, minibatch=1024,
+                                  hidden=64)
 
 
 def _vec(cfg, cls, n_envs, seeds, auto_reset, rng):
@@ -82,7 +90,7 @@ def train_class_policy(cfg: TestbedConfig, cls: str, opt: OptimizerConfig, seed:
             with torch.no_grad():
                 action, logp, _, value = agent.get_action_and_value(obs)
             nobs, rew, crashed, trunc, final_obs, _ = env.step(action.numpy())
-            rew = torch.tensor(rew, dtype=torch.float32)
+            rew = torch.tensor(rew, dtype=torch.float32) * opt.reward_scale
             if trunc.any():                       # time-out: bootstrap through the cap
                 with torch.no_grad():
                     v_final = agent.get_value(torch.tensor(final_obs[trunc])).reshape(-1)
