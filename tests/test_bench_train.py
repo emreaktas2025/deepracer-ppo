@@ -1,13 +1,35 @@
+import dataclasses
+import math
+
+import numpy as np
 import pytest
 import torch
 
 import benchmarks.train as bt
 from benchmarks.train import (
-    BenchResult, _gru_chunks, _gru_chunk_terms, _gru_update,
+    BenchResult, _gru_chunks, _gru_chunk_terms, _gru_group_chunks, _gru_update,
     final_window_mean_return, gru_segments, train_benchmark,
 )
 from src.ppo_core import PPOConfig
 from testbed.recurrent_policy import GRUActorCritic
+
+
+def _synthetic_dones(T: int, B: int, mean_len: float, seed: int) -> torch.Tensor:
+    """A (T, B) done matrix with, per env column, independent episode
+    lengths drawn from an exponential distribution with the given mean
+    (rounded to whole steps, minimum 1) -- unlike a fixed length, this gives
+    chunk lengths that vary within and across columns, which is what
+    exercises the minibatch grouper's bin-packing fragmentation."""
+    rng = np.random.default_rng(seed)
+    dones = torch.zeros(T, B)
+    for b in range(B):
+        cur = 0
+        while cur < T:
+            length = max(1, int(round(rng.exponential(mean_len))))
+            cur += length
+            if cur < T:
+                dones[cur, b] = 1.0
+    return dones
 
 
 def test_final_window_uses_steps_not_episodes():
@@ -61,12 +83,16 @@ def test_gru_chunks_split_at_episode_starts_and_batch_size():
 def test_gru_update_takes_one_optimizer_step_per_chunk_when_chunks_equal_batch_size():
     # T=6, B=1, no episode boundaries in this buffer -> a single segment
     # (0, 6), split by batch_size=2 into exactly 3 chunks of length 2 each.
-    # Because each chunk's own length equals minibatch_size, the greedy
-    # minibatch grouping in _gru_update ends a minibatch as soon as it adds
-    # one chunk (count reaches minibatch_size immediately) -- so every
-    # minibatch is exactly one chunk, giving a step count of
-    # len(chunks) * num_epochs deterministically, independent of shuffle
-    # order.
+    # This is a degenerate case for the grouper (every chunk is already
+    # exactly batch_size), so it does not exercise bin-packing fragmentation
+    # -- see test_gru_group_chunks_stays_within_10pct_of_ceil_steps below for
+    # that. What it does pin down: with every chunk's own length equal to
+    # minibatch_size, _gru_group_chunks's best-fit rule closes a minibatch
+    # right after its first chunk (adding a second chunk would move the
+    # running count's distance from minibatch_size from 0 to minibatch_size,
+    # which is strictly worse) -- so every minibatch is exactly one chunk,
+    # giving a step count of len(chunks) * num_epochs deterministically,
+    # independent of shuffle order.
     torch.manual_seed(0)
     T, B, H, batch_size, n_epochs = 6, 1, 4, 2, 5
     agent = GRUActorCritic(obs_dim=3, n_actions=2, hidden=H)
@@ -100,6 +126,27 @@ def test_gru_update_takes_one_optimizer_step_per_chunk_when_chunks_equal_batch_s
     assert calls['n'] == len(chunks) * n_epochs == 15
 
 
+@pytest.mark.parametrize('mean_len', [15, 40, 150])
+def test_gru_group_chunks_stays_within_10pct_of_ceil_steps_over_batch_size(mean_len):
+    # Acrobot shape (T=256, B=16, batch_size=64): ceil(N/batch_size) = 64 is
+    # exactly how many minibatches/epoch the MLP arms take via
+    # ppo_core.ppo_update -- the step count the Critical review ruling
+    # required the GRU arm to match. Mixed chunk lengths (unlike the
+    # single-episode-length test above) exercise real bin-packing
+    # fragmentation: the old "keep adding until count >= batch_size" rule
+    # gave 0.766-0.891x this target at these three mean lengths (measured
+    # directly, see the fix-round-2 report); this asserts the current
+    # best-fit rule stays within +-10%.
+    T, B, batch_size = 256, 16, 64
+    target = math.ceil(T * B / batch_size)
+    dones = _synthetic_dones(T, B, mean_len, seed=mean_len)
+    chunks = _gru_chunks(dones, batch_size)
+    torch.manual_seed(0)
+    order = [chunks[i] for i in torch.randperm(len(chunks))]
+    n_minibatches = len(_gru_group_chunks(order, batch_size))
+    assert n_minibatches == pytest.approx(target, rel=0.10)
+
+
 def test_gru_recompute_matches_rollout_logprobs_before_any_update():
     # At the very start of any update's first epoch, before any optimiser
     # step of that update has run, recomputing every chunk's log-prob from
@@ -109,11 +156,13 @@ def test_gru_recompute_matches_rollout_logprobs_before_any_update():
     # sequence call -- same math, different op order). Run several updates of
     # CartPole so later updates carry a nonzero rollout-start hidden (an env
     # column that hadn't terminated by the end of the previous update's
-    # rollout) and so some chunks start mid-rollout at an episode boundary.
+    # rollout) and so some chunks start mid-rollout at an episode boundary
+    # (asserted below, not just assumed).
     torch.set_num_threads(1)
     torch.manual_seed(0)
     diffs = []
     saw_nonzero_start_hidden = {'flag': False}
+    saw_mid_rollout_episode_start = {'flag': False}
     orig_update = bt._gru_update
 
     def probing_update(agent, optimizer, buf, adv, ret, cfg):
@@ -122,6 +171,8 @@ def test_gru_recompute_matches_rollout_logprobs_before_any_update():
                 b, s, e = chunk
                 if buf['hiddens'][s, b].abs().sum() > 0:
                     saw_nonzero_start_hidden['flag'] = True
+                if s > 0 and buf['dones'][s, b] > 0.5:
+                    saw_mid_rollout_episode_start['flag'] = True
                 lp, _, _ = _gru_chunk_terms(agent, buf, chunk)
                 diffs.append((lp - buf['logprobs'][s:e, b]).abs().max().item())
         return orig_update(agent, optimizer, buf, adv, ret, cfg)
@@ -134,6 +185,42 @@ def test_gru_recompute_matches_rollout_logprobs_before_any_update():
 
     assert len(diffs) > 0
     assert saw_nonzero_start_hidden['flag']
+    assert saw_mid_rollout_episode_start['flag']
+    assert max(diffs) < 1e-5
+
+
+def test_gru_recompute_matches_rollout_logprobs_with_small_batch_size():
+    # Same check as above, but forces minibatch_size down to 8 (well under
+    # CartPole's zoo batch_size=256) so _gru_chunks actually splits within an
+    # episode segment on batch_size alone -- a chunk starting at s > 0 where
+    # buf['dones'][s, b] is NOT set, i.e. not an episode start (asserted
+    # below), which the zoo's own batch_size=256 never exercises since
+    # CartPole episodes rarely reach 256 steps under a training policy.
+    torch.set_num_threads(1)
+    torch.manual_seed(0)
+    diffs = []
+    saw_batch_size_only_split = {'flag': False}
+    orig_update = bt._gru_update
+
+    def probing_update(agent, optimizer, buf, adv, ret, cfg):
+        small_cfg = dataclasses.replace(cfg, minibatch_size=8)
+        with torch.no_grad():
+            for chunk in bt._gru_chunks(buf['dones'], small_cfg.minibatch_size):
+                b, s, e = chunk
+                if s > 0 and buf['dones'][s, b] <= 0.5:
+                    saw_batch_size_only_split['flag'] = True
+                lp, _, _ = _gru_chunk_terms(agent, buf, chunk)
+                diffs.append((lp - buf['logprobs'][s:e, b]).abs().max().item())
+        return orig_update(agent, optimizer, buf, adv, ret, small_cfg)
+
+    bt._gru_update = probing_update
+    try:
+        bt.train_benchmark('CartPole-v1', 'masked_gru', seed=1, total_timesteps=256 * 3)
+    finally:
+        bt._gru_update = orig_update
+
+    assert len(diffs) > 0
+    assert saw_batch_size_only_split['flag']
     assert max(diffs) < 1e-5
 
 

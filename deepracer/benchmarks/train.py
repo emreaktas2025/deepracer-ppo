@@ -16,14 +16,15 @@ otherwise matches:
 
 - The lr/clip schedule is keyed off the update *index* (`frac = 1 -
   update/n_updates`), not off timesteps already collected the way SB3's
-  `progress_remaining` is. In effect this uses, for update `u`, the schedule
-  value SB3 would use for update `u` too (both start update 0 at frac=1.0),
-  so the two track closely; the discrepancy this note is about is that our
-  last update still trains at `frac = 1/n_updates` rather than decaying all
-  the way to 0 by the nominal end of training, i.e. it is one update "late"
-  relative to a schedule that hits exactly 0 at `total_timesteps`. That is
-  1/n_updates of training: CartPole 1/390 = 0.26%, Acrobot 1/244 = 0.41%,
-  LunarLander 1/61 = 1.64%.
+  `progress_remaining` is. SB3 updates `progress_remaining` after collecting
+  each rollout and before calling `train()`, so SB3's update `u` (0-indexed)
+  trains at `frac = 1 - (u+1)/n_updates` -- already below 1.0 at `u=0`. This
+  trainer's update `u` instead trains at `frac = 1 - u/n_updates`: it starts
+  at exactly 1.0 and only reaches `1/n_updates` at the final update rather
+  than decaying toward 0 the way SB3's does -- one update "late" relative to
+  SB3's own schedule. That is 1/n_updates of training run at a
+  laxer-than-intended clip/lr: CartPole 1/390 = 0.26%, Acrobot 1/244 =
+  0.41%, LunarLander 1/61 = 1.64%.
 - `n_updates = total // (T*B)` floors rather than ceils, so the run stops
   slightly under the requested `total_timesteps` rather than slightly over:
   CartPole runs 99,840 of 100,000 (160 steps short, 0.16%), Acrobot 999,424
@@ -111,28 +112,53 @@ def _gru_chunk_terms(agent, buf, chunk: tuple[int, int, int]):
     return log_prob, dist.entropy(), value
 
 
+def _gru_group_chunks(chunks: list[tuple[int, int, int]], batch_size: int) -> list[list[tuple[int, int, int]]]:
+    """Group a (shuffled) chunk list into minibatches of about `batch_size`
+    steps each, best-fit: keep adding chunks to the current minibatch as
+    long as doing so moves its running step count no further from
+    `batch_size` than stopping now would; otherwise close the minibatch and
+    start a new one with that chunk. (A naive "keep adding until count >=
+    batch_size" rule overshoots by up to almost a whole chunk every time,
+    which at Acrobot/LunarLander shapes gave noticeably fewer minibatches --
+    and so fewer optimiser steps -- than the MLP arms' `ceil(N/batch_size)`;
+    this rule tracks that target much more closely.) The very first chunk of
+    a new minibatch is always accepted, so a chunk longer than `batch_size`
+    (which `_gru_chunks` never produces, since it splits at `batch_size` too)
+    still forms a minibatch on its own rather than looping forever.
+    """
+    groups: list[list[tuple[int, int, int]]] = []
+    idx = 0
+    while idx < len(chunks):
+        mb: list[tuple[int, int, int]] = []
+        count = 0
+        while idx < len(chunks):
+            length = chunks[idx][2] - chunks[idx][1]
+            if mb and abs(count + length - batch_size) > abs(count - batch_size):
+                break
+            mb.append(chunks[idx])
+            count += length
+            idx += 1
+        groups.append(mb)
+    return groups
+
+
 def _gru_update(agent, optimizer, buf, adv, ret, cfg: PPOConfig) -> None:
     """RecurrentPPO-style minibatch PPO for the GRU arm: chunk each env
     column at episode starts and at `cfg.minibatch_size` steps (computed
     once per update, not once per epoch), then each epoch shuffle the chunk
-    list and greedily group chunks into minibatches of about
-    `cfg.minibatch_size` steps, taking one optimiser step per minibatch.
-    This is what gives the GRU arm the same gradient-step count per update
-    as the MLP arms' `ppo_update` minibatching, rather than one full-batch
-    step per epoch regardless of `minibatch_size`.
+    list and best-fit group chunks into minibatches of about
+    `cfg.minibatch_size` steps (`_gru_group_chunks`), taking one optimiser
+    step per minibatch. This is what gives the GRU arm the same
+    gradient-step count per update as the MLP arms' `ppo_update`
+    minibatching, rather than one full-batch step per epoch regardless of
+    `minibatch_size`.
     """
     chunks = _gru_chunks(buf['dones'], cfg.minibatch_size)
     if not cfg.normalize_advantage_per_minibatch and adv.numel() > 1:
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
     for _ in range(cfg.num_epochs):
         order = [chunks[i] for i in torch.randperm(len(chunks))]
-        idx = 0
-        while idx < len(order):
-            mb_chunks, count = [], 0
-            while idx < len(order) and count < cfg.minibatch_size:
-                mb_chunks.append(order[idx])
-                count += order[idx][2] - order[idx][1]
-                idx += 1
+        for mb_chunks in _gru_group_chunks(order, cfg.minibatch_size):
             lps, ents, vals, old_lps, advs, rets = [], [], [], [], [], []
             for chunk in mb_chunks:
                 b, s, e = chunk
@@ -175,11 +201,14 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
     hidden = torch.zeros(1, B, z['hidden']) if gru else None
     n_updates = max(1, total // (T * B))
     # SB3's PPO value loss is F.mse_loss(...) with no 1/2 factor, while
-    # ppo_core's clipped value loss keeps an explicit 0.5x (matching the
-    # original DeepRacer update rule -- see src/ppo_core.py). Doubling
-    # vf_coef here cancels that 0.5x so the *effective* value-loss weight in
-    # the total loss matches the zoo's vf_coef exactly. Used for both arms:
-    # the GRU update below reuses this same cfg.vf_coef.
+    # ppo_core's value loss keeps an explicit 0.5x on *both* its clipped and
+    # unclipped paths (matching the original DeepRacer update rule -- see
+    # src/ppo_core.py). This trainer always passes clip_value_loss=False, so
+    # it is specifically the unclipped path's 0.5x being cancelled here.
+    # Doubling vf_coef cancels it so the *effective* value-loss weight in the
+    # total loss matches the zoo's vf_coef exactly. Used for both arms: the
+    # GRU update below reuses this same cfg.vf_coef (and applies its own
+    # matching 0.5x, see _gru_update).
     vf_coef = 2 * z['vf_coef']
     for update in range(n_updates):
         frac = 1.0 - update / n_updates
