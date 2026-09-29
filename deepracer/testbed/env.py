@@ -9,6 +9,7 @@ varies between cells.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import gymnasium as gym
@@ -18,7 +19,12 @@ from gymnasium import spaces
 from src.framestack import StackBuffer
 from testbed.dynamics import SPEED_TIERS, is_crash, step_speed
 from testbed.observation import NUM_RAYS, observation_dim, observe
-from testbed.track import make_track
+from testbed.track import make_random_track, make_track
+
+
+def required_length(max_episode_steps: int, num_rays: int) -> int:
+    """Revision 8 (spec §0.6): the shortest track the fastest car cannot finish within the cap."""
+    return math.ceil(max(SPEED_TIERS) * max_episode_steps) + num_rays + 2
 
 
 @dataclass
@@ -63,6 +69,13 @@ class TestbedConfig:
     texture_period: float | None = None
     stack_mode: str | None = None      # None: 'shuffled' if shuffle_frames else 'ordered'
 
+    random_track: bool = False
+    mean_corner_spacing: float = 60.0
+    limit_range: tuple[float, float] = (0.55, 1.15)
+    first_severe_corner_at: int | None = None
+    speed_noise_sigma: float = 0.0
+    cap_mode: str = 'terminal'     # 'terminal' (Revisions 1-7) | 'timeout' (Revision 8: bootstrap at the cap)
+
     # Not a pytest test class — it just happens to start with "Test". Silences
     # PytestCollectionWarning without renaming the (already widely-used) class.
     __test__ = False
@@ -73,8 +86,18 @@ class RacingTestbedEnv(gym.Env):
 
     def __init__(self, cfg: TestbedConfig):
         super().__init__()
-        if cfg.reward not in ('absolute', 'ratio'):
-            raise ValueError(f"reward must be 'absolute' or 'ratio', got {cfg.reward}")
+        if cfg.reward not in ('absolute', 'ratio', 'delta'):
+            raise ValueError(f"reward must be 'absolute', 'ratio' or 'delta', got {cfg.reward}")
+        if cfg.cap_mode not in ('terminal', 'timeout'):
+            raise ValueError(f"cap_mode must be 'terminal' or 'timeout', got {cfg.cap_mode}")
+        if cfg.speed_noise_sigma > 0 and not cfg.random_track:
+            raise ValueError('speed_noise_sigma > 0 requires random_track=True')
+        if cfg.random_track and cfg.length < required_length(cfg.max_episode_steps, cfg.num_rays):
+            raise ValueError(
+                f'length must be >= required_length({cfg.max_episode_steps}, {cfg.num_rays}) = '
+                f'{required_length(cfg.max_episode_steps, cfg.num_rays)} when random_track=True, '
+                f'got {cfg.length}'
+            )
         self.cfg = cfg
         self._per_frame_dim = observation_dim(
             cfg.include_velocity, cfg.num_rays, cfg.texture_period is not None
@@ -92,17 +115,23 @@ class RacingTestbedEnv(gym.Env):
             shape=(self._stack.stacked_dim,), dtype=np.float32,
         )
         self.action_space = spaces.Discrete(len(SPEED_TIERS))
-        self._track = make_track(
-            length=cfg.length,
-            first_corner_at=cfg.first_corner_at,
-            corner_radius=cfg.corner_radius,
-            seed=cfg.seed,
-        )
+        if cfg.random_track:
+            self._track = np.zeros(cfg.length)     # placeholder until reset draws the episode track
+        else:
+            self._track = make_track(
+                length=cfg.length,
+                first_corner_at=cfg.first_corner_at,
+                corner_radius=cfg.corner_radius,
+                seed=cfg.seed,
+            )
         self._position_f = 0.0
         self._position = 0
         self._speed = 0.0
         self._steps = 0
         self._return = 0.0
+        self._episode_seed = None
+        self._noise_seq = None
+        self._distance = 0.0
 
     def _frame(self) -> np.ndarray:
         return observe(
@@ -119,15 +148,33 @@ class RacingTestbedEnv(gym.Env):
         if seed is not None:
             self._rng = np.random.default_rng(seed)
             self._stack.rng = self._rng
+        if self.cfg.random_track:
+            if options and 'episode_seed' in options:
+                episode_seed = int(options['episode_seed'])
+            else:
+                episode_seed = int(self._rng.integers(0, 2**31 - 1))
+            self._episode_seed = episode_seed
+            self._track = make_random_track(
+                np.random.default_rng([episode_seed, 0]),
+                length=self.cfg.length, mean_spacing=self.cfg.mean_corner_spacing,
+                limit_range=tuple(self.cfg.limit_range),
+                first_severe_corner_at=self.cfg.first_severe_corner_at, mu=self.cfg.mu,
+            )
+            if self.cfg.speed_noise_sigma > 0:
+                self._noise_seq = np.random.default_rng([episode_seed, 1]).normal(
+                    0.0, self.cfg.speed_noise_sigma, size=self.cfg.max_episode_steps)
         self._position_f = 0.0
         self._position = 0
         self._speed = 0.0
         self._steps = 0
         self._return = 0.0
+        self._distance = 0.0
         obs = self._stack.reset(self._frame())
         return obs, {'progress_pct': 0.0}
 
-    def _reward(self) -> float:
+    def _reward(self, x_before: float) -> float:
+        if self.cfg.reward == 'delta':
+            return float(self._position_f - x_before)
         progress = self._progress_pct() / 100.0
         if self.cfg.reward == 'ratio':
             # v1 form: min(1, 2p/t), the reward the report blamed.
@@ -141,6 +188,9 @@ class RacingTestbedEnv(gym.Env):
             target_speed=SPEED_TIERS[int(action)],
             inertia=self.cfg.inertia,
         )
+        if self._noise_seq is not None:
+            self._speed = max(0.0, self._speed + float(self._noise_seq[self._steps - 1]))
+        x_before = self._position_f
         # Distance covered scales with speed, so carrying speed earns progress
         # and the agent faces a real trade-off against the corner. Advancing a
         # fixed cell per step would make the slowest tier trivially optimal and
@@ -172,8 +222,9 @@ class RacingTestbedEnv(gym.Env):
         # it is also a `truncated` (not `terminated`) exit.
         finished = truncated and reached_end
 
-        reward = 0.0 if terminated else self._reward()
+        reward = 0.0 if terminated else self._reward(x_before)
         self._return += reward
+        self._distance += (0.0 if terminated else float(self._position_f - x_before))
 
         obs = self._stack.step(self._frame())
         info: dict = {'progress_pct': self._progress_pct()}
@@ -188,5 +239,6 @@ class RacingTestbedEnv(gym.Env):
             info['episode'] = {
                 'l': self._steps, 'r': self._return, 'finished': finished,
                 'position': self._position,
+                'distance': self._distance, 'track_seed': self._episode_seed,
             }
         return obs, reward, terminated, truncated, info
