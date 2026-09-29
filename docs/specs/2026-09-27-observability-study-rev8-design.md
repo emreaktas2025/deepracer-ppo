@@ -116,6 +116,9 @@ data existed. Each replaces text that could not be implemented as written.
 | §4.1 | distance | the credited distance excludes the crashing step's movement (the delta reward is 0 on that step) | endpoint = return |
 | §4.5 | "Holm-adjusted α" | α = 0.05 / 5, the largest testbed family (T3) | makes the power calculation reproducible |
 | §4.4 T5 | "ceiling gap" | gap = ordered-k4 ceiling − blind-k1 ceiling at that inertia, computed for the adopted configuration | names the two classes |
+| §4.2 search grid | `num_rays` ∈ {12, 16} | `num_rays` ∈ {**52, 64**} | §4.1 requires the horizon to let a sighted agent brake from top speed; braking 1.2 → 0.55 m/s at inertia 0.96 takes ≈ 48 cells, so 12-16 rays violated the spec's own requirement and capped even a sighted agent at 0.62-0.87 of the reference (measured before any gate run). 52 = 48 + noise headroom; 64 the next step. A fifth instance of the §0.5 pattern |
+| §4.1 reward | progress per step in cells | progress per step × `reward_scale` = **0.01**; credited distance and endpoint stay in cells | with values ~64 the value gradient swamps the policy gradient under PPO's shared gradient clip; on the sighted positive control only, study PPO at 1M steps reached 0.475 unscaled vs 0.548 scaled. Positive scaling leaves optimal policies unchanged |
+| §4.2 item 2 | optimiser defaults | vectorised PPO trains on rewards at an effective 0.01 × cells, hidden width 256 | same gradient-starvation cause (0.36 → 0.63 at 10M steps); width helps with the longer ray horizon |
 
 ---
 
@@ -210,7 +213,7 @@ For each candidate configuration:
   hidden.
 
 **Configuration search, declared in full:** `speed_noise_sigma` ∈ {0.01, 0.02, 0.04} ×
-mean corner spacing ∈ {40, 80} cells × `num_rays` ∈ {12, 16}, searched in lexicographic order
+mean corner spacing ∈ {40, 80} cells × `num_rays` ∈ {52, 64}, searched in lexicographic order
 (smallest σ, then widest spacing, then fewest rays). The first configuration passing G1-G5 is
 adopted, and every configuration evaluated is logged to `results/ceiling_search.csv`. **If
 none passes, STOP and report BLOCKED.** The grid is not extended without a new revision.
