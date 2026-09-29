@@ -49,9 +49,14 @@ from torch.distributions import Categorical
 
 from benchmarks.envs import ARMS, ENV_SPECS, make_env
 from benchmarks.policy import SeparateMLPActorCritic
-from benchmarks.vec import ListVecEnv
+from benchmarks.vec import CLIP, EPS, ListVecEnv
 from src.ppo_core import PPOConfig, compute_gae, ppo_update
 from testbed.recurrent_policy import GRUActorCritic
+
+# Evaluation env seeds start here, far above any training seed (training uses
+# `seed * 1_000_003 + i` plus `n_envs * resets`), so eval episodes never replay
+# a training reset.
+EVAL_SEED_BASE = 10 ** 12
 
 
 @dataclass
@@ -59,6 +64,7 @@ class BenchResult:
     episode_returns: list = field(default_factory=list)
     episode_end_steps: list = field(default_factory=list)
     global_steps: int = 0
+    eval_returns: list = field(default_factory=list)
 
 
 def final_window_mean_return(result: BenchResult, total_timesteps: int, fraction: float = 0.1) -> float:
@@ -180,8 +186,46 @@ def _gru_update(agent, optimizer, buf, adv, ret, cfg: PPOConfig) -> None:
             optimizer.step()
 
 
+def evaluate_policy(name: str, arm: str, agent, obs_rms, seed: int, n_episodes: int) -> list[float]:
+    """The zoo's `benchmark.md` score: the FINAL policy, run deterministically
+    (argmax of the logits) for exactly `n_episodes` complete episodes, raw
+    (unnormalised) returns. Episode k uses a fresh env built and reset with
+    `EVAL_SEED_BASE + seed * 1_000_003 + k`, disjoint from every training
+    seed. `obs_rms` is the training run's final observation statistics (or
+    None when the run did not normalise); it is applied frozen -- never
+    updated here -- and clipped to +-CLIP exactly as `ListVecEnv` does in
+    training. The GRU arm carries its hidden state within an episode and
+    starts each episode from zero.
+    """
+    gru = ARMS[arm]['policy'] == 'gru'
+    returns = []
+    with torch.no_grad():
+        for k in range(n_episodes):
+            ep_seed = EVAL_SEED_BASE + seed * 1_000_003 + k
+            env = make_env(name, arm, ep_seed)
+            raw, _ = env.reset(seed=ep_seed)
+            hidden = agent.initial_state() if gru else None
+            ret, done = 0.0, False
+            while not done:
+                raw = np.asarray(raw, np.float32)[None]
+                if obs_rms is not None:
+                    raw = np.clip((raw - obs_rms.mean) / np.sqrt(obs_rms.var + EPS), -CLIP, CLIP)
+                x = torch.tensor(raw.astype(np.float32))
+                if gru:
+                    latent, hidden = agent.step(x, hidden)
+                    logits = agent.actor(latent)
+                else:
+                    logits = agent.logits(x)
+                raw, r, te, tr, _ = env.step(int(logits.argmax(-1)[0]))
+                ret += float(r)
+                done = te or tr
+            env.close()
+            returns.append(ret)
+    return returns
+
+
 def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None = None,
-                    reward_normalize: bool | None = None) -> BenchResult:
+                    reward_normalize: bool | None = None, eval_episodes: int = 0) -> BenchResult:
     z, a = ENV_SPECS[name]['zoo'], ARMS[arm]
     total = int(total_timesteps if total_timesteps is not None else z['n_timesteps'])
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
@@ -260,4 +304,7 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
                 'obs': st['obs'].reshape(T * B, -1), 'actions': st['actions'].reshape(-1),
                 'logprobs': st['logprobs'].reshape(-1), 'advantages': adv.reshape(-1),
                 'returns': ret.reshape(-1), 'values': st['values'].reshape(-1)}, cfg)
+    if eval_episodes > 0:
+        result.eval_returns = evaluate_policy(name, arm, agent, vec.obs_rms if normalize else None,
+                                              seed, eval_episodes)
     return result

@@ -229,3 +229,101 @@ def test_full_cartpole_reaches_the_zoo_gate():
     torch.set_num_threads(2)
     r = train_benchmark('CartPole-v1', 'full', seed=0)
     assert final_window_mean_return(r, 100_000) >= 450.0
+
+
+# --- C1: deterministic evaluation of the final policy (the gate metric) ---
+
+def _fresh_agent(name, arm):
+    from benchmarks.envs import ENV_SPECS, make_env
+    from benchmarks.policy import SeparateMLPActorCritic
+    env = make_env(name, arm, 0)
+    obs_dim, n_act = env.observation_space.shape[0], env.action_space.n
+    env.close()
+    h = ENV_SPECS[name]['zoo']['hidden']
+    torch.manual_seed(0)
+    if bt.ARMS[arm]['policy'] == 'gru':
+        return GRUActorCritic(obs_dim, n_act, hidden=h)
+    return SeparateMLPActorCritic(obs_dim, n_act, hidden=h)
+
+
+@pytest.mark.parametrize('arm', ['full', 'masked_k4_shuffled', 'masked_gru'])
+def test_evaluate_policy_is_deterministic_and_runs_exactly_n_episodes(arm):
+    torch.set_num_threads(1)
+    agent = _fresh_agent('CartPole-v1', arm)
+    a = bt.evaluate_policy('CartPole-v1', arm, agent, None, seed=2, n_episodes=4)
+    b = bt.evaluate_policy('CartPole-v1', arm, agent, None, seed=2, n_episodes=4)
+    assert len(a) == 4 and a == b
+    assert all(isinstance(x, float) and x > 0 for x in a)
+
+
+def test_evaluate_policy_resets_each_episode_with_its_own_eval_seed(monkeypatch):
+    seen = []
+    real_make_env = bt.make_env
+
+    def spy_make_env(name, arm, seed):
+        env = real_make_env(name, arm, seed)
+        real_reset = env.reset
+
+        def reset(**kw):
+            seen.append((seed, kw.get('seed')))
+            return real_reset(**kw)
+        env.reset = reset
+        return env
+
+    monkeypatch.setattr(bt, 'make_env', spy_make_env)
+    agent = _fresh_agent('CartPole-v1', 'full')
+    bt.evaluate_policy('CartPole-v1', 'full', agent, None, seed=3, n_episodes=3)
+    base = bt.EVAL_SEED_BASE + 3 * 1_000_003
+    assert bt.EVAL_SEED_BASE == 10 ** 12
+    assert seen == [(base + k, base + k) for k in range(3)]
+
+
+def test_evaluate_policy_applies_frozen_obs_stats():
+    from benchmarks.envs import make_env
+    from benchmarks.vec import CLIP, EPS, RunningMeanStd
+    rms = RunningMeanStd((4,))
+    rms.update(np.random.default_rng(0).normal(0.3, 0.05, size=(64, 4)))
+    before = (rms.mean.copy(), rms.var.copy(), rms.count)
+    inputs = []
+
+    class Spy(torch.nn.Module):
+        def __init__(self, inner):
+            super().__init__()
+            self.inner = inner
+
+        def logits(self, x):
+            inputs.append(x.clone())
+            return self.inner.logits(x)
+
+    agent = Spy(_fresh_agent('CartPole-v1', 'full'))
+    bt.evaluate_policy('CartPole-v1', 'full', agent, rms, seed=0, n_episodes=2)
+    assert np.array_equal(rms.mean, before[0]) and np.array_equal(rms.var, before[1])
+    assert rms.count == before[2]
+    raw, _ = make_env('CartPole-v1', 'full', bt.EVAL_SEED_BASE).reset(seed=bt.EVAL_SEED_BASE)
+    expected = np.clip((raw - before[0]) / np.sqrt(before[1] + EPS), -CLIP, CLIP).astype(np.float32)
+    assert torch.equal(inputs[0].reshape(-1), torch.tensor(expected))
+
+
+@pytest.mark.parametrize('arm,reward_normalize', [('full', None), ('full', True), ('masked_gru', None)])
+def test_train_benchmark_evaluates_after_training(monkeypatch, arm, reward_normalize):
+    torch.set_num_threads(1)
+    calls = []
+    real = bt.evaluate_policy
+
+    def spy(name, arm_, agent, obs_rms, seed, n_episodes):
+        calls.append((name, arm_, obs_rms, seed, n_episodes))
+        return real(name, arm_, agent, obs_rms, seed, n_episodes)
+
+    monkeypatch.setattr(bt, 'evaluate_policy', spy)
+    r = train_benchmark('CartPole-v1', arm, seed=1, total_timesteps=512,
+                        reward_normalize=reward_normalize, eval_episodes=3)
+    assert len(r.eval_returns) == 3 and len(calls) == 1
+    name, arm_, obs_rms, seed, n = calls[0]
+    assert (name, arm_, seed, n) == ('CartPole-v1', arm, 1, 3)
+    assert (obs_rms is not None) == bool(reward_normalize)
+
+
+def test_train_benchmark_skips_evaluation_by_default():
+    torch.set_num_threads(1)
+    r = train_benchmark('CartPole-v1', 'full', seed=0, total_timesteps=512)
+    assert r.eval_returns == []
