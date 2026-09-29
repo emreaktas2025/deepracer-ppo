@@ -119,6 +119,7 @@ data existed. Each replaces text that could not be implemented as written.
 | §4.2 search grid | `num_rays` ∈ {12, 16} | `num_rays` ∈ {**52, 64**} | §4.1 requires the horizon to let a sighted agent brake from top speed; braking 1.2 → 0.55 m/s at inertia 0.96 takes ≈ 48 cells, so 12-16 rays violated the spec's own requirement and capped even a sighted agent at 0.62-0.87 of the reference (measured before any gate run). 52 = 48 + noise headroom; 64 the next step. A fifth instance of the §0.5 pattern |
 | §4.1 reward | progress per step in cells | progress per step × `reward_scale` = **0.01**; credited distance and endpoint stay in cells | with values ~64 the value gradient swamps the policy gradient under PPO's shared gradient clip; on the sighted positive control only, study PPO at 1M steps reached 0.475 unscaled vs 0.548 scaled. Positive scaling leaves optimal policies unchanged |
 | §4.2 item 2 | optimiser defaults | vectorised PPO trains on rewards at an effective 0.01 × cells, hidden width 256 | same gradient-starvation cause (0.36 → 0.63 at 10M steps); width helps with the longer ray horizon |
+| §4.2 item 2 | ceilings for every class on each candidate configuration | gate classes (blind, repeated, ordered k=2, sighted, and blind at inertia 0) on each candidate; shuffled, ordered k=3/k=4 and the T5 inertia ceilings only on the adopted configuration | the extra classes enter no gate decision; computing them per candidate would triple the search cost |
 
 ---
 

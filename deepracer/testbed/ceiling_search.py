@@ -3,19 +3,31 @@ Revision 8 ceiling search (spec §4.2): walks the declared grid in order and
 adopts the first configuration that passes G1-G5. If none passes, it reports
 BLOCKED. The grid is never extended.
 
-    python deepracer/testbed/ceiling_search.py [--workers 4]
+    python deepracer/testbed/ceiling_search.py [--workers 5]
     python deepracer/testbed/ceiling_search.py --smoke --out /tmp/x   # tests
 
-Resumable: each configuration's raw result is cached, and skipped when present.
+Resumable: each configuration's raw result is cached, and skipped when
+present -- but only if the cached record's `provenance` (smoke/n_eval/optimiser
+settings/BASE_V8/thresholds) matches this run's. A stale or foreign cache
+entry (e.g. a `--smoke` run's 16k-step, 32-track record sitting under the
+real `sweeps/rev8/ceiling/` directory) is refused rather than silently
+reused or overwritten, since silently trusting it could make the real search
+skip a configuration it never actually evaluated at full budget.
+
+All outputs (raw records, the CSV, and the BLOCKED/ADOPTED verdict) are
+written atomically (temp file + `os.replace`) so a crash mid-write never
+leaves a half-written file behind, and writing one verdict file removes the
+other so a stale BLOCKED never survives next to a fresh ADOPTED or vice versa.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent          # deepracer/
@@ -23,8 +35,8 @@ _REPO = _ROOT.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from testbed.gates import (SEARCH_GRID, T5_INERTIAS, config_id, evaluate_gates,  # noqa: E402
-                           t5_predictions, v8_config)
+from testbed.gates import (BASE_V8, SEARCH_GRID, T5_INERTIAS, THRESHOLDS, config_id,  # noqa: E402
+                           evaluate_gates, t5_predictions, v8_config)
 
 EVAL_SEED_BASE = 900_000_000
 N_EVAL = 1024
@@ -73,17 +85,73 @@ def _ceilings(overrides, jobs, workers, n_eval, smoke):
     return best, r2, raw, ref_mean
 
 
+def _provenance(smoke: bool, n_eval: int, opt) -> dict:
+    """What a raw cache entry must match to be trusted: the run mode, eval
+    budget, optimiser seeds/hyperparameters, base config and thresholds.
+    `base_v8` round-trips through JSON so tuple-vs-list never causes a false
+    mismatch against a record loaded back from disk."""
+    return dict(smoke=smoke, n_eval=n_eval, opt_seeds=list(OPT_SEEDS), optimizer=asdict(opt),
+                base_v8=json.loads(json.dumps(BASE_V8)), thresholds=THRESHOLDS)
+
+
+def _provenance_diff(cached: dict, current: dict) -> list[str]:
+    keys = sorted(set(cached) | set(current))
+    return [k for k in keys if cached.get(k) != current.get(k)]
+
+
+def _write_json_atomic(path: Path, obj) -> None:
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(json.dumps(obj, indent=2))
+    os.replace(tmp, path)
+
+
+def _write_csv_atomic(path: Path, fields: list[str], rows: list[dict]) -> None:
+    tmp = path.with_name(path.name + '.tmp')
+    with open(tmp, 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=fields); w.writeheader(); w.writerows(rows)
+    os.replace(tmp, path)
+
+
+def _write_outcome(out: Path, kind: str, obj: dict) -> None:
+    """kind is 'adopted' or 'blocked'. Removes the other verdict file first
+    (atomically writing this one still leaves the stale sibling behind
+    otherwise), so at most one of the two ever exists in `out`."""
+    other = 'blocked' if kind == 'adopted' else 'adopted'
+    (out / f'ceiling_gate_{other}.json').unlink(missing_ok=True)
+    _write_json_atomic(out / f'ceiling_gate_{kind}.json', obj)
+
+
+def _reference_check(ceilings: dict, t5: dict) -> tuple[float, bool, dict]:
+    """The 2%-over-reference check (spec §4.2 item 1), covering every class
+    ceiling computed for the adopted configuration: the gate classes and
+    extras at inertia 0.96, blind at inertia 0 (both as a gate ceiling and as
+    a T5 ceiling), and the T5 ceilings at inertia 0.75."""
+    at_096 = [ceilings[c] for c in GATE_JOBS + EXTRA_JOBS]
+    at_000 = [t5[0.0]['blind_k1'], t5[0.0]['ordered_k4']]
+    at_075 = [t5[0.75]['blind_k1'], t5[0.75]['ordered_k4']]
+    by_inertia = {'0.0': max(at_000), '0.75': max(at_075), '0.96': max(at_096)}
+    overall = max(at_096 + at_000 + at_075 + [ceilings['blind_k1_inertia0']])
+    return overall, overall <= 1.02, by_inertia
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--workers', type=int, default=4)
+    p.add_argument('--workers', type=int, default=5)
     p.add_argument('--smoke', action='store_true')
     p.add_argument('--out', default=None)
     a = p.parse_args(argv)
+    if a.smoke and not a.out:
+        p.error('--smoke requires --out (it must never write into the real output directories)')
     out = Path(a.out) if a.out else _REPO / 'results'
     raw_dir = (out / 'raw') if a.out else _ROOT / 'sweeps' / 'rev8' / 'ceiling'
     raw_dir.mkdir(parents=True, exist_ok=True); out.mkdir(parents=True, exist_ok=True)
     grid = SEARCH_GRID[:1] if a.smoke else SEARCH_GRID
     n_eval = 32 if a.smoke else N_EVAL
+
+    from testbed.ceiling import OptimizerConfig, SMOKE_OPTIMIZER
+    opt_for_provenance = SMOKE_OPTIMIZER if a.smoke else OptimizerConfig()
+    provenance = _provenance(a.smoke, n_eval, opt_for_provenance)
+
     csv_path = out / 'ceiling_search.csv'
     fields = ['config_id', 'blind_k1', 'repeated_k4', 'ordered_k2', 'sighted_k1',
               'blind_k1_inertia0', 'r2_blind_k1', 'r2_repeated_k4', 'G1', 'G2', 'G3', 'G4', 'G5', 'passed']
@@ -93,6 +161,14 @@ def main(argv=None) -> int:
         path = raw_dir / f'{cid}.json'
         if path.exists():
             rec = json.loads(path.read_text())
+            cached_prov = rec.get('provenance')
+            if cached_prov != provenance:
+                diff = _provenance_diff(cached_prov or {}, provenance)
+                raise SystemExit(
+                    f"Cached raw file '{path}' has provenance that does not match this run "
+                    f"(differing keys: {diff}); refusing to reuse or overwrite it. Delete it "
+                    f"manually if this cache entry is no longer needed."
+                )
         else:
             jobs = [(c, 0.96) for c in GATE_JOBS] + [('blind_k1', 0.0)]
             best, r2, raw, ref_mean = _ceilings(overrides, jobs, a.workers, n_eval, a.smoke)
@@ -101,16 +177,16 @@ def main(argv=None) -> int:
                      r2_blind_k1=r2[('blind_k1', 0.96)], r2_repeated_k4=r2[('repeated_k4', 0.96)])
             rec = dict(config_id=cid, overrides=overrides, ceilings=c,
                        r2={k[0]: v for k, v in r2.items() if k[1] == 0.96},
-                       gates=evaluate_gates(c), reference_mean=ref_mean, raw=raw)
-            path.write_text(json.dumps(rec, indent=2))
+                       gates=evaluate_gates(c), reference_mean=ref_mean, raw=raw,
+                       provenance=provenance)
+            _write_json_atomic(path, rec)
         rows.append({'config_id': cid, **rec['ceilings'], **rec['gates']})
         print(f"{cid}: {rec['gates']}")
         if rec['gates']['passed']:
             break
-    with open(csv_path, 'w', newline='') as f:
-        w = csv.DictWriter(f, fieldnames=fields); w.writeheader(); w.writerows(rows)
+    _write_csv_atomic(csv_path, fields, rows)
     if not rows[-1]['passed']:
-        (out / 'ceiling_gate_blocked.json').write_text(json.dumps({'evaluated': rows}, indent=2))
+        _write_outcome(out, 'blocked', {'evaluated': rows})
         print('BLOCKED: no configuration in the declared grid passes G1-G5 (spec §4.2). STOP.')
         return 1
     rec = json.loads((raw_dir / f"{rows[-1]['config_id']}.json").read_text())
@@ -123,14 +199,16 @@ def main(argv=None) -> int:
     t5 = {i: dict(blind_k1=(rec['ceilings']['blind_k1'] if i == 0.96 else
                             rec['ceilings']['blind_k1_inertia0'] if i == 0.0 else best[('blind_k1', i)]),
                   ordered_k4=best[('ordered_k4', i)]) for i in T5_INERTIAS}
+    max_class_over_reference, reference_check_ok, reference_check_by_inertia = _reference_check(ceilings, t5)
     adopted = dict(overrides=overrides, ceilings=ceilings,
                    r2=dict(rec['r2'], **{k[0]: v for k, v in r2.items() if k[1] == 0.96}),
                    t5_ceilings={str(i): v for i, v in t5.items()},
                    t5_predictions={str(i): v for i, v in t5_predictions(t5).items()},
-                   max_class_over_reference=max(ceilings[c] for c in GATE_JOBS + EXTRA_JOBS),
-                   reference_check_ok=max(ceilings[c] for c in GATE_JOBS + EXTRA_JOBS) <= 1.02,
+                   max_class_over_reference=max_class_over_reference,
+                   reference_check_ok=reference_check_ok,
+                   reference_check_by_inertia=reference_check_by_inertia,
                    raw_extra=raw)
-    (out / 'ceiling_gate_adopted.json').write_text(json.dumps(adopted, indent=2))
+    _write_outcome(out, 'adopted', adopted)
     print(f"ADOPTED {rows[-1]['config_id']}; max class/reference = {adopted['max_class_over_reference']:.3f}")
     return 0
 
