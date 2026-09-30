@@ -188,15 +188,17 @@ def _load_input(name: str) -> dict:
     return json.loads(path.read_text())
 
 
-def v8_inputs() -> tuple[dict, int, tuple[int, ...]]:
-    """The adopted overrides, the production budget and the seeds, read from
-    the three gate outputs and checked against each other: the learnability
-    gate must have passed on exactly the adopted overrides, and the power
-    file must have been computed from that gate's budget and overrides.
-    Every refusal is a SystemExit naming the file."""
+def check_gate_inputs(adopted: dict, learn: dict, power: dict) -> None:
+    """Cross-provenance of the three gate outputs, as loaded dicts: the
+    adopted gate has overrides, the learnability gate passed (not BLOCKED) on
+    exactly those overrides, and the power file was computed from that
+    gate's budget and overrides. Raises SystemExit naming the file on any
+    mismatch; returns None when consistent. Importable so that
+    protocol/build_protocol.py can apply the same checks without copying."""
     from src.run_record import config_hash
-    overrides = _load_input('ceiling_gate_adopted.json')['overrides']
-    learn = _load_input('learnability_gate.json')
+    overrides = adopted.get('overrides')
+    if not isinstance(overrides, dict):
+        raise SystemExit('Revision 8 grid refused: ceiling_gate_adopted.json records no overrides.')
     if not learn.get('passed') or learn.get('budget') is None:
         raise SystemExit('Revision 8 grid refused: learnability_gate.json is BLOCKED '
                          f"(passed={learn.get('passed')!r}, budget={learn.get('budget')!r}).")
@@ -204,7 +206,6 @@ def v8_inputs() -> tuple[dict, int, tuple[int, ...]]:
         raise SystemExit('Revision 8 grid refused: learnability_gate.json overrides '
                          f"{learn.get('overrides')!r} do not equal the adopted overrides {overrides!r} "
                          '(ceiling_gate_adopted.json); re-run the learnability gate.')
-    power = _load_input('testbed_power.json')
     if power.get('budget') != learn['budget']:
         raise SystemExit(f"Revision 8 grid refused: testbed_power.json budget {power.get('budget')!r} "
                          f"does not equal the learnability budget {learn['budget']!r}; re-run "
@@ -213,7 +214,16 @@ def v8_inputs() -> tuple[dict, int, tuple[int, ...]]:
         raise SystemExit(f"Revision 8 grid refused: testbed_power.json overrides_hash "
                          f"{power.get('overrides_hash')!r} does not equal the adopted overrides' "
                          f'{config_hash(overrides)!r}; re-run analysis/testbed_power.py.')
-    return overrides, int(learn['budget']), tuple(range(int(power['n'])))
+
+
+def v8_inputs() -> tuple[dict, int, tuple[int, ...]]:
+    """The adopted overrides, the production budget and the seeds, read from
+    the three gate outputs and cross-checked by `check_gate_inputs`."""
+    adopted = _load_input('ceiling_gate_adopted.json')
+    learn = _load_input('learnability_gate.json')
+    power = _load_input('testbed_power.json')
+    check_gate_inputs(adopted, learn, power)
+    return adopted['overrides'], int(learn['budget']), tuple(range(int(power['n'])))
 
 
 def _v8_cells(cell_id: str, extra: dict) -> list[tuple[str, TestbedConfig, int]]:

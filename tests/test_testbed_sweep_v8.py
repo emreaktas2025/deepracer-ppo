@@ -286,3 +286,18 @@ def test_resume_refuses_a_cached_run_with_another_config_or_budget(results, tmp_
     with pytest.raises(SystemExit, match=path.name):
         sweep._run_one(job)
     assert path.read_bytes() == before
+
+
+# Round 2 (concern 4): the cross-checks are importable for build_protocol.
+
+def test_check_gate_inputs_is_reusable_and_accepts_a_consistent_triple(results):
+    load = lambda n: json.loads((results / n).read_text())  # noqa: E731
+    adopted, learn, power = (load('ceiling_gate_adopted.json'), load('learnability_gate.json'),
+                             load('testbed_power.json'))
+    assert sweep.check_gate_inputs(adopted, learn, power) is None
+    with pytest.raises(SystemExit, match='BLOCKED'):
+        sweep.check_gate_inputs(adopted, dict(learn, budget=None), power)
+    with pytest.raises(SystemExit, match='budget'):
+        sweep.check_gate_inputs(adopted, learn, dict(power, budget=1))
+    with pytest.raises(SystemExit, match='overrides'):
+        sweep.check_gate_inputs({}, learn, power)
