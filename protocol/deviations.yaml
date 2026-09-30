@@ -1,2 +1,7 @@
 # Changes after prereg-v8: date, what, reason, outcome_data_seen. Empty at the freeze.
+# Kinds analysis/all.py acts on:
+#   kind: input arrived  (input: geometry_prediction, predicted_steps, ...) -- spec §0.6
+#   kind: run failed     (cell, seed, reason) -- a DeepRacer run that could not finish;
+#                        its cell is descriptive on the remaining seeds and every clause
+#                        depending on it is "not testable" (final review I4)
 []

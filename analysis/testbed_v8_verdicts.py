@@ -22,6 +22,7 @@ from analysis import stats
 MARGIN = 0.05
 T3_FAMILY = ('ordered_k4', 'sighted_k1', 'gru_k1')     # each vs k=1, Holm-corrected
 T3_FAMILY_ALPHA = 0.025                                # one-sided family alpha
+T3_BASELINE = 'T2v8/k1'                                # T3's blind k=1 baseline cell
 T4_SLOPE_BAND = (0.8, 1.2)        # t4: prediction holds iff the crash-position slope falls in this band
 T4_MIN_CRASH_RATE = 0.05          # t4: not testable if any arm's blind crash rate falls below this
 T4_N_BOOT = 2000                  # t4: descriptive bootstrap of the slope (records -> resampled pairs)

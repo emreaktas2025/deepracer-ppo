@@ -17,7 +17,12 @@ deepracer:
 # rather than read off descriptively.
 operationalised:
   H_obs_B: "B does not escape (cell-level escape rule)"
-  H_capacity_D: "stats.between(C, D, A) on per-seed endpoints"
+  H_capacity_D: "stats.between(C, D, A) on per-seed endpoints; D > C is D's Holm-family result, A > D a single comparison"
   D_equiv_A: "D−A endpoint CI inside ±10 steps; outside the Holm family"
   T3_baseline: "k=1 is T2v8's k1 cell (same config)"
-  deepracer_significance: "Holm over one-sided bootstrap p-values, family alpha 0.05, family A,D,E,B,F"
+  deepracer_significance: "Holm over one-sided bootstrap p-values, family alpha 0.05, family A,D,E,B,F vs C; the step-down is the decision; the member at Holm step i reports one-sided bounds at 1 − 0.05/(5 − i)"
+  T3_significance: "Holm over one-sided bootstrap p-values, family alpha 0.025, family ordered k=4, sighted, GRU vs k=1; the step-down is the decision; the member at Holm step i reports one-sided bounds at 1 − 0.025/(3 − i)"
+  families: "the only multiplicity families are DeepRacer A,D,E,B,F vs C and testbed T3 ordered k=4, sighted, GRU vs k=1; every other prediction is an intersection-union conjunction of individually tested clauses, each with the registered 95% two-sided CI"
+  labels: "superiority clause: confirmed if the lower bound > 0, refuted if the upper bound ≤ 0, else inconclusive; equivalence clause: confirmed if the CI lies within (−m, m), refuted if it does not intersect [−m, m], else inconclusive; prediction: refuted if any clause is refuted, confirmed if all are confirmed, not testable if no clause is testable, else inconclusive"
+  run_failed: "a run recorded in deviations.yaml as kind: run failed (cell, seed, reason) leaves its cell descriptive on its remaining seeds; every clause depending on that cell is not testable"
+  benchmark_normalisation: "returns divided by |IQM(full)|; refused if |IQM(full)| < 1e-9"

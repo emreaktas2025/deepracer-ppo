@@ -215,12 +215,20 @@ def test_benchmarks_section_uses_arms_and_seeds_constants(results):
     assert len(a['benchmarks']['seeds']) == 10
 
 
-def test_deepracer_section_has_significance_dict(results):
-    # Controller ruling 3.
+def test_deepracer_section_has_significance_dict(results, monkeypatch):
+    # Controller ruling 3; final review minor: family_alpha and mde_ci are
+    # imported (analysis.deepracer_verdicts / analysis.deepracer_power), not literals.
+    import protocol.build_protocol as bp
+    from analysis.deepracer_power import CI as MDE_CI
+    from analysis.deepracer_verdicts import FAMILY_ALPHA
     a = _build(results)
     assert a['deepracer']['significance'] == dict(
-        method='Holm over one-sided bootstrap p-values', family_alpha=0.05, mde_ci=0.98)
+        method='Holm over one-sided bootstrap p-values', family_alpha=FAMILY_ALPHA, mde_ci=MDE_CI)
     assert a['deepracer']['power'] == {'mde_steps': {'x1': 1.0}}
+    monkeypatch.setattr(bp, 'DR_FAMILY_ALPHA', 0.123)
+    monkeypatch.setattr(bp, 'MDE_CI', 0.456)
+    sig = _build(results)['deepracer']['significance']
+    assert (sig['family_alpha'], sig['mde_ci']) == (0.123, 0.456)
 
 
 def test_testbed_thresholds_are_split_and_imported(results):
@@ -229,7 +237,8 @@ def test_testbed_thresholds_are_split_and_imported(results):
     # analysis_thresholds (what the T2-T5 confirmatory verdicts apply), both
     # imported from the modules that own them, not retyped.
     from testbed.gates import T5_ABSENT_GAP, T5_PRESENT_GAP, THRESHOLDS
-    from analysis.testbed_v8_verdicts import MARGIN, T4_MIN_CRASH_RATE, T4_SLOPE_BAND
+    from analysis.testbed_v8_verdicts import (MARGIN, T4_CI_QUANTILES, T4_MIN_CRASH_RATE, T4_N_BOOT,
+                                              T4_SLOPE_BAND)
 
     a = _build(results)
     t = a['testbed']
@@ -237,6 +246,7 @@ def test_testbed_thresholds_are_split_and_imported(results):
     assert t['ceiling_gate_thresholds'] == THRESHOLDS
     assert t['analysis_thresholds'] == dict(
         margin=MARGIN, t4_slope_band=list(T4_SLOPE_BAND), t4_min_crash_rate=T4_MIN_CRASH_RATE,
+        t4_n_boot=T4_N_BOOT, t4_ci_quantiles=list(T4_CI_QUANTILES),
         t5_present_gap=T5_PRESENT_GAP, t5_absent_gap=T5_ABSENT_GAP)
     assert t['margin'] == MARGIN
 
@@ -313,14 +323,16 @@ def test_predictions_yaml_has_verbatim_keys_and_operationalised():
     assert preds['deepracer']['geometry'] == (
         "cell C's IQM endpoint within ±20% of the registered procedure's predicted step")
 
-    assert preds['operationalised'] == {
-        'H_obs_B': "B does not escape (cell-level escape rule)",
-        'H_capacity_D': "stats.between(C, D, A) on per-seed endpoints",
-        'D_equiv_A': "D−A endpoint CI inside ±10 steps; outside the Holm family",
-        'T3_baseline': "k=1 is T2v8's k1 cell (same config)",
-        'deepracer_significance': (
-            "Holm over one-sided bootstrap p-values, family alpha 0.05, family A,D,E,B,F"),
-    }
+    ops = preds['operationalised']
+    assert ops['H_obs_B'] == "B does not escape (cell-level escape rule)"
+    assert ops['D_equiv_A'] == "D−A endpoint CI inside ±10 steps; outside the Holm family"
+    assert ops['T3_baseline'] == "k=1 is T2v8's k1 cell (same config)"
+    # Final review I1/I3: the three-way labels and the actual families are stated.
+    assert 'inconclusive' in ops['labels'] and 'does not intersect [−m, m]' in ops['labels']
+    assert 'A,D,E,B,F' in ops['families'] and 'intersection-union' in ops['families']
+    assert 'family alpha 0.05' in ops['deepracer_significance']
+    assert 'family alpha 0.025' in ops['T3_significance']
+    assert 'run failed' in ops['run_failed'] and '|IQM(full)|' in ops['benchmark_normalisation']
 
 
 def test_deviations_yaml_is_an_empty_list():
@@ -416,3 +428,50 @@ def test_benchmark_budget_zoo_and_eval_episodes_are_frozen_per_env(results):
         assert b['budget'][env] == ENV_SPECS[env]['zoo']['n_timesteps']
         assert b['zoo'][env] == ENV_SPECS[env]['zoo']
     assert b['eval_episodes'] == EVAL_EPISODES
+
+
+# ============================================================ final fix wave
+
+def test_statistics_records_the_actual_families_imported(results):
+    # Final review I3: the DeepRacer and T3 Holm families, the intersection-union
+    # rule for everything else, and the testbed power's family size.
+    from analysis import stats
+    from analysis.deepracer_verdicts import FAMILY, FAMILY_ALPHA
+    from analysis.testbed_power import FAMILY_SIZE
+    from analysis.testbed_v8_verdicts import T3_BASELINE, T3_FAMILY, T3_FAMILY_ALPHA
+    st = _build(results)['statistics']
+    fam = st['multiplicity']['families']
+    assert fam['deepracer'] == dict(members=list(FAMILY), versus='C', one_sided_alpha=FAMILY_ALPHA)
+    assert fam['testbed_T3'] == dict(members=list(T3_FAMILY), versus=T3_BASELINE,
+                                     one_sided_alpha=T3_FAMILY_ALPHA)
+    assert set(fam) == {'deepracer', 'testbed_T3'}
+    assert st['multiplicity']['method'] == stats.LABEL_RULES['holm_family']
+    assert st['multiplicity']['other_predictions'] == stats.LABEL_RULES['other_predictions']
+    assert st['multiplicity']['single_comparisons'] == stats.LABEL_RULES['single_comparison']
+    assert st['multiplicity']['testbed_power_family_size'] == FAMILY_SIZE
+    assert 'conservative' in st['multiplicity']['testbed_power_note']
+    for k in ('superiority', 'equivalence', 'prediction'):
+        assert st[k] == stats.LABEL_RULES[k]
+
+
+def test_refuses_when_the_adopted_gate_has_no_t5_predictions(results):
+    import protocol.build_protocol as bp
+    adopted = json.loads((results / 'ceiling_gate_adopted.json').read_text())
+    del adopted['t5_predictions']
+    (results / 'ceiling_gate_adopted.json').write_text(json.dumps(adopted))
+    with pytest.raises(SystemExit, match='t5_predictions'):
+        bp.build(results, ROOT)
+
+
+def test_a_failed_reference_check_is_recorded_not_refused(results):
+    # Ruling (minors): spec "reported with the gate"; plan: report, don't tune.
+    adopted = json.loads((results / 'ceiling_gate_adopted.json').read_text())
+    adopted.update(reference_check_ok=False, max_class_over_reference=1.04)
+    (results / 'ceiling_gate_adopted.json').write_text(json.dumps(adopted))
+    t = _build(results)['testbed']
+    assert t['reference_check_ok'] is False and t['max_class_over_reference'] == 1.04
+
+
+def test_t3_baseline_is_imported(results):
+    from analysis.testbed_v8_verdicts import T3_BASELINE
+    assert _build(results)['testbed']['t3_baseline'] == T3_BASELINE == 'T2v8/k1'

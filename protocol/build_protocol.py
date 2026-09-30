@@ -2,7 +2,8 @@
 Assemble protocol/protocol.yaml from committed inputs (Revision 8 spec §3, §0.6).
 It refuses to build when any input is missing, when the ceiling search
 verdict is 'blocked' (results/ceiling_gate_blocked.json exists), when the
-learnability gate did not pass, when the three testbed gate outputs fail
+adopted ceiling gate records no t5_predictions (a failed reference check is
+recorded, not refused), when the learnability gate did not pass, when the three testbed gate outputs fail
 testbed.sweep.check_gate_inputs, when the benchmark gate does not cover
 exactly the declared environments, or when every benchmark environment was
 dropped. `--check` verifies that the committed file is exactly what the
@@ -41,14 +42,17 @@ from testbed.sweep import V8_CELL_EXTRAS, check_gate_inputs  # noqa: E402
 
 from analysis import stats  # noqa: E402
 from analysis.benchmark_verdicts import MARGIN as BENCHMARK_MARGIN  # noqa: E402
+from analysis.deepracer_power import CI as MDE_CI  # noqa: E402
 from analysis.deepracer_verdicts import (  # noqa: E402
     BIN, C_REPRODUCE_MIN, CELL_ESCAPE_MIN, ENDPOINT_FRACTION, EQ_MARGIN_STEPS,
-    ESCAPE_PRIMARY_MEAN, ESCAPE_SECONDARY_RISE, FAMILY, MIN_FINAL_STEP,
+    ESCAPE_PRIMARY_MEAN, ESCAPE_SECONDARY_RISE, FAMILY, FAMILY_ALPHA as DR_FAMILY_ALPHA, MIN_FINAL_STEP,
     PLATEAU_BAND, PLATEAU_MAX_RISE, REQUIRED_SEEDS,
 )
 from analysis.geometry_prediction import GEOMETRY_TOLERANCE  # noqa: E402
+from analysis.testbed_power import FAMILY_SIZE as TESTBED_POWER_FAMILY_SIZE  # noqa: E402
 from analysis.testbed_v8_verdicts import (  # noqa: E402
-    MARGIN as TESTBED_MARGIN, T4_MIN_CRASH_RATE, T4_SLOPE_BAND,
+    MARGIN as TESTBED_MARGIN, T3_BASELINE, T3_FAMILY, T3_FAMILY_ALPHA, T4_CI_QUANTILES,
+    T4_MIN_CRASH_RATE, T4_N_BOOT, T4_SLOPE_BAND,
 )
 from benchmarks.envs import ARMS, ENV_SPECS  # noqa: E402
 from benchmarks.sweep import EVAL_EPISODES as BENCH_EVAL_EPISODES, SEEDS as BENCH_SEEDS  # noqa: E402
@@ -85,6 +89,11 @@ def build(results, repo=REPO) -> dict:
         raise SystemExit('protocol build refused: ceiling gate blocked')
 
     adopted = _load(results, 'ceiling_gate_adopted.json')
+    # T5's predictions are derived by the ceiling gate; without them T5 has no
+    # registered prediction. A failed reference check is recorded, not refused
+    # (spec §0.6: "reported with the gate").
+    if not adopted.get('t5_predictions'):
+        raise SystemExit('protocol build refused: ceiling_gate_adopted.json records no t5_predictions')
     learn = _load(results, 'learnability_gate.json')
     if not learn.get('passed'):
         raise SystemExit('protocol build refused: learnability gate did not pass')
@@ -147,11 +156,13 @@ def build(results, repo=REPO) -> dict:
                 margin=TESTBED_MARGIN,
                 t4_slope_band=list(T4_SLOPE_BAND),
                 t4_min_crash_rate=T4_MIN_CRASH_RATE,
+                t4_n_boot=T4_N_BOOT,
+                t4_ci_quantiles=list(T4_CI_QUANTILES),
                 t5_present_gap=T5_PRESENT_GAP,
                 t5_absent_gap=T5_ABSENT_GAP,
             ),
-            t5_predictions=adopted.get('t5_predictions'),
-            t3_baseline='T2v8/k1',
+            t5_predictions=adopted['t5_predictions'],
+            t3_baseline=T3_BASELINE,
             reference_check_ok=adopted.get('reference_check_ok'),
             max_class_over_reference=adopted.get('max_class_over_reference'),
             reference_check_by_inertia=adopted.get('reference_check_by_inertia'),
@@ -187,11 +198,29 @@ def build(results, repo=REPO) -> dict:
             geometry_tolerance=GEOMETRY_TOLERANCE,
             power=dr_power,
             significance=dict(method='Holm over one-sided bootstrap p-values',
-                               family_alpha=0.05, mde_ci=0.98),
+                               family_alpha=DR_FAMILY_ALPHA, mde_ci=MDE_CI),
         ),
-        'statistics': dict(n_boot=stats.N_BOOT, ci=stats.CI, rng_seed=stats.RNG_SEED,
-                           equivalence='CI inside ±margin',
-                           superiority='CI lower bound > 0', multiplicity='Holm within declared families'),
+        'statistics': dict(
+            n_boot=stats.N_BOOT, ci=stats.CI, rng_seed=stats.RNG_SEED,
+            # Three-way clause labels and their combination (final review I1).
+            superiority=stats.LABEL_RULES['superiority'],
+            equivalence=stats.LABEL_RULES['equivalence'],
+            prediction=stats.LABEL_RULES['prediction'],
+            # The only Holm families; everything else is intersection-union (I2, I3).
+            multiplicity=dict(
+                method=stats.LABEL_RULES['holm_family'],
+                families=dict(
+                    deepracer=dict(members=list(FAMILY), versus='C', one_sided_alpha=DR_FAMILY_ALPHA),
+                    testbed_T3=dict(members=list(T3_FAMILY), versus=T3_BASELINE,
+                                    one_sided_alpha=T3_FAMILY_ALPHA),
+                ),
+                single_comparisons=stats.LABEL_RULES['single_comparison'],
+                other_predictions=stats.LABEL_RULES['other_predictions'],
+                testbed_power_family_size=TESTBED_POWER_FAMILY_SIZE,
+                testbed_power_note=(f'testbed seeds are sized at family {TESTBED_POWER_FAMILY_SIZE}, '
+                                    f'conservative relative to the T3 family of {len(T3_FAMILY)}'),
+            ),
+        ),
         'predictions': preds,
     }
 
