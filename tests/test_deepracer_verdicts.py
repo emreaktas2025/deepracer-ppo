@@ -55,7 +55,7 @@ def test_h_obs_pattern_is_recognised():
             'E': _cell(lambda t: 34), 'B': _cell(lambda t: 36), 'F': _cell(lambda t: 34)}
     v = dv.cell_verdicts(runs)
     comps = dv.comparisons(runs, np.random.default_rng(0))
-    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps)
     assert table['H_obs']['consistent'] and not table['H_reward']['consistent']
     assert not table['H_dones']['consistent']
 
@@ -69,7 +69,7 @@ def test_h_obs_inconsistent_when_b_also_escapes():
             'E': _cell(lambda t: 34), 'B': _cell(esc), 'F': _cell(lambda t: 34)}
     v = dv.cell_verdicts(runs)
     comps = dv.comparisons(runs, np.random.default_rng(0))
-    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps)
     assert not table['H_obs']['consistent']
 
 
@@ -81,7 +81,7 @@ def test_h_capacity_inconsistent_when_d_stays_with_c():
             'E': _cell(esc), 'B': _cell(lambda t: 34), 'F': _cell(lambda t: 34)}
     v = dv.cell_verdicts(runs)
     comps = dv.comparisons(runs, np.random.default_rng(0))
-    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps)
     assert not table['H_capacity']['consistent']
 
 
@@ -94,7 +94,7 @@ def test_h_capacity_consistent_when_d_lies_between_c_and_a():
             'E': _cell(esc_a), 'B': _cell(lambda t: 34), 'F': _cell(lambda t: 34)}
     v = dv.cell_verdicts(runs)
     comps = dv.comparisons(runs, np.random.default_rng(0))
-    table = dv.hypothesis_table(v, comps, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps)
     assert table['H_capacity']['consistent']
 
 
@@ -115,3 +115,80 @@ def test_comparisons_raises_on_missing_family_cell():
     runs = {'C': _cell(lambda t: 34), 'A': _cell(lambda t: 34)}   # D, E, B, F missing
     with pytest.raises(ValueError):
         dv.comparisons(runs, np.random.default_rng(0))
+
+
+# ================================================ final fix wave (I1, I2, I4)
+
+from analysis import stats  # noqa: E402
+
+ESC = lambda t: 34 if t < 300_000 else 100      # noqa: E731
+
+
+def _h_obs_runs():
+    return {'C': _cell(lambda t: 34), 'P': _cell(ESC), 'A': _cell(ESC), 'D': _cell(ESC),
+            'E': _cell(lambda t: 34), 'B': _cell(lambda t: 36), 'F': _cell(lambda t: 34)}
+
+
+def test_family_is_holm_at_one_sided_005_and_holds_is_the_decision():
+    runs = _h_obs_runs()
+    comps = dv.comparisons(runs, np.random.default_rng(0))
+    assert dv.FAMILY_ALPHA == 0.05
+    fam = comps['family']
+    assert sorted(r['level'] for r in fam.values()) == pytest.approx(sorted(1 - 0.05 / k for k in range(1, 6)))
+    for r in fam.values():
+        assert r['holds'] == r['holm_significant'] == (r['label'] == stats.CONFIRMED)
+
+
+def test_d_between_consumes_the_family_result_for_d_vs_c():
+    comps = dv.comparisons(_h_obs_runs(), np.random.default_rng(0))
+    assert comps['d_between_c_a']['lo_side'] is comps['family']['D']
+
+
+def test_hypotheses_emit_labelled_clauses():
+    runs = _h_obs_runs()
+    v = dv.cell_verdicts(runs)
+    table = dv.hypothesis_table(v, dv.comparisons(runs, np.random.default_rng(0)))
+    h = table['H_obs']
+    assert set(h['clauses']) == {'A escapes', 'D escapes', 'D equivalent to A', 'E does not escape',
+                                 'B does not escape', 'F does not escape'}
+    assert h['label'] == stats.CONFIRMED and h['consistent']
+    assert table['H_reward']['label'] == stats.REFUTED
+    assert table['H_reward']['clauses']['B escapes']['label'] == stats.REFUTED
+
+
+def test_a_recorded_run_failure_makes_the_cell_descriptive():
+    runs = _h_obs_runs()
+    runs['D'] = runs['D'][:4]
+    with pytest.raises(ValueError):
+        dv.cell_verdicts(runs)                                  # without the recorded failure
+    v = dv.cell_verdicts(runs, failed={'D': [3]})
+    assert v['D']['descriptive'] and v['D']['failed_seeds'] == [3] and v['D']['escapes'] is None
+    assert v['D']['n'] == 4 and v['gates_pass']
+    with pytest.raises(ValueError):
+        dv.cell_verdicts(runs, failed={'D': [2, 3]})            # 4 seeds but 2 recorded failures
+
+
+def test_every_clause_depending_on_a_failed_cell_is_not_testable():
+    runs = _h_obs_runs()
+    runs['D'] = runs['D'][:4]
+    v = dv.cell_verdicts(runs, failed={'D': [3]})
+    comps = dv.comparisons(runs, np.random.default_rng(0), descriptive=('D',))
+    assert comps['family']['D']['label'] == stats.NOT_TESTABLE
+    assert comps['family']['A']['label'] == stats.CONFIRMED
+    assert comps['d_equiv_a']['label'] == stats.NOT_TESTABLE
+    assert comps['d_between_c_a']['label'] == stats.NOT_TESTABLE
+    table = dv.hypothesis_table(v, comps)
+    assert table['H_obs']['clauses']['D escapes']['label'] == stats.NOT_TESTABLE
+    assert table['H_obs']['label'] == stats.INCONCLUSIVE               # nothing refuted, not all confirmed
+    assert table['H_dones']['label'] == stats.REFUTED                  # does not depend on D
+
+
+def test_a_failed_c_or_p_run_leaves_every_hypothesis_not_testable():
+    runs = _h_obs_runs()
+    runs['C'] = runs['C'][:4]
+    v = dv.cell_verdicts(runs, failed={'C': [0]})
+    assert not v['gates_pass']
+    comps = dv.comparisons(runs, np.random.default_rng(0), descriptive=('C',))
+    assert all(r['label'] == stats.NOT_TESTABLE for r in comps['family'].values())
+    table = dv.hypothesis_table(v, comps)
+    assert {h['label'] for h in table.values()} == {stats.NOT_TESTABLE}

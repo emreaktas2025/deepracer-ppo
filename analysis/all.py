@@ -290,7 +290,7 @@ def _deepracer(root: Path, protocol: dict, geometry: Path, deviations: Path) -> 
         if present == set(protocol['deepracer']['cells']):
             rng = _rng()
             comps = dv.comparisons(runs, rng)
-            out.update(comparisons=comps, hypotheses=dv.hypothesis_table(out['verdicts'], comps, rng))
+            out.update(comparisons=comps, hypotheses=dv.hypothesis_table(out['verdicts'], comps))
     except ValueError as e:
         _refuse(f'deepracer: {e}')
     if 'C' in present and geometry_input is not None:
