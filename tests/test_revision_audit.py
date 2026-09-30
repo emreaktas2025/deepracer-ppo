@@ -24,7 +24,7 @@ def test_revision_1_uses_the_spec_files_creation_commit():
     cls = yaml.safe_load((ROOT / 'protocol/revision_classification.yaml').read_text())
     rows = build(SPEC_PATHS, cls)
     log = subprocess.run(
-        ['git', 'log', '--diff-filter=A', '--follow', '--format=%h %ad', '--date=short',
+        ['git', 'log', '--diff-filter=A', '--follow', '--abbrev=12', '--format=%h %ad', '--date=short',
          '--', str(SPEC_PATHS[0])],
         capture_output=True, text=True, cwd=ROOT,
     ).stdout.strip()
@@ -40,3 +40,11 @@ def test_main_writes_into_the_given_results_dir(tmp_path):
     rows = list(__import__('csv').DictReader(open(tmp_path / 'revision_audit.csv', encoding='utf-8')))
     assert [int(r['revision']) for r in rows] == list(range(1, 9))
     assert not list(tmp_path.glob('*.tmp'))
+
+
+def test_commit_hashes_are_12_characters():
+    # Final review minor: a fixed abbreviation, so the audit does not change
+    # when the repository grows and git lengthens its default %h.
+    cls = yaml.safe_load((ROOT / 'protocol/revision_classification.yaml').read_text())
+    rows = build(SPEC_PATHS, cls)
+    assert all(len(r['commit']) == 12 for r in rows)

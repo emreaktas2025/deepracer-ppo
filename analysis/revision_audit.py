@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
+ABBREV = 12                 # fixed hash length: git's default %h grows with the repository
 
 
 def _git(*args) -> str:
@@ -27,11 +28,11 @@ def build(spec_paths, classification) -> list[dict]:
             # search for it finds Revision 2's commit (the first one that
             # actually contains the string), not the original design's. Use
             # the commit that created the spec file instead.
-            log = _git('log', '--diff-filter=A', '--follow', '--format=%h %ad', '--date=short',
-                       '--', str(spec_paths[0]))
+            log = _git('log', '--diff-filter=A', '--follow', f'--abbrev={ABBREV}', '--format=%h %ad',
+                       '--date=short', '--', str(spec_paths[0]))
         else:
-            log = _git('log', '--reverse', '--format=%h %ad', '--date=short', '-S', f'Revision {n}',
-                       '--', *[str(p) for p in spec_paths])
+            log = _git('log', '--reverse', f'--abbrev={ABBREV}', '--format=%h %ad', '--date=short',
+                       '-S', f'Revision {n}', '--', *[str(p) for p in spec_paths])
         first = log.splitlines()[0].split() if log else [None, None]
         rows.append(dict(revision=n, date=first[1], commit=c.get('commit') or first[0],
                          what_changed=c['summary'], outcome_data_seen=bool(c['outcome_data_seen']),
