@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import statistics
 from pathlib import Path
 
@@ -32,12 +33,22 @@ def seeds_for_power(sd: float, delta: float = 0.10, alpha: float = 0.05, family_
 
 def main() -> None:
     gate = json.loads((REPO / 'results' / 'learnability_gate.json').read_text())
-    if not gate.get('passed'):
-        raise SystemExit('learnability gate did not pass; no seed count to compute')
+    if not gate.get('passed') or gate.get('budget') is None:
+        raise SystemExit('learnability gate is BLOCKED (passed=false or budget=null); '
+                         'no seed count to compute')
+    if not gate.get('overrides_hash'):
+        raise SystemExit('learnability_gate.json records no overrides_hash; re-run '
+                         'deepracer/testbed/learnability_gate.py')
     sd = statistics.stdev(gate['per_seed'])
+    # budget and overrides_hash tie this seed count to the gate run it came
+    # from; sweep.v8_inputs() refuses a power file that does not match.
     out = dict(sd=sd, n_raw=_n_raw(sd, 0.10, 0.05, 5, 0.80), n=seeds_for_power(sd),
-               delta=0.10, alpha=0.05, family_size=5, power=0.80, source='results/learnability_gate.json')
-    (REPO / 'results' / 'testbed_power.json').write_text(json.dumps(out, indent=2))
+               delta=0.10, alpha=0.05, family_size=5, power=0.80, source='results/learnability_gate.json',
+               budget=gate['budget'], overrides_hash=gate['overrides_hash'])
+    path = REPO / 'results' / 'testbed_power.json'
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(json.dumps(out, indent=2))
+    os.replace(tmp, path)
     print(out)
 
 
