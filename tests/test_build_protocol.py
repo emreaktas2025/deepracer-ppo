@@ -13,6 +13,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURE_OVERRIDES = {'speed_noise_sigma': 0.04, 'mean_corner_spacing': 40.0, 'num_rays': 52}
+FIXTURE_SIGHTED = 0.95
 
 
 def _write_results_fixture(dst: Path) -> None:
@@ -20,13 +22,21 @@ def _write_results_fixture(dst: Path) -> None:
     out so both the `results` fixture and the main()/--check round-trip test
     (which needs its own tmp results dir alongside a tmp repo tree) write the
     identical content."""
+    from src.run_record import config_hash
+    from testbed.gates import CEILING_RULE
+
     (dst / 'ceiling_gate_adopted.json').write_text(json.dumps(
-        {'overrides': {'speed_noise_sigma': 0.04, 'mean_corner_spacing': 40.0, 'num_rays': 52},
+        {'overrides': FIXTURE_OVERRIDES, 'ceiling_rule': CEILING_RULE,
+         'ceilings': {'sighted_k1': FIXTURE_SIGHTED},
          't5_predictions': {'0.0': 'absent', '0.75': 'descriptive', '0.96': 'present'}}),
         encoding='utf-8')
-    (dst / 'learnability_gate.json').write_text(
-        json.dumps({'passed': True, 'budget': 2_000_000}), encoding='utf-8')
-    (dst / 'testbed_power.json').write_text(json.dumps({'n': 12}), encoding='utf-8')
+    (dst / 'learnability_gate.json').write_text(json.dumps(
+        {'passed': True, 'budget': 2_000_000, 'overrides': FIXTURE_OVERRIDES,
+         'overrides_hash': config_hash(FIXTURE_OVERRIDES), 'ceiling': FIXTURE_SIGHTED}),
+        encoding='utf-8')
+    (dst / 'testbed_power.json').write_text(json.dumps(
+        {'n': 12, 'budget': 2_000_000, 'overrides_hash': config_hash(FIXTURE_OVERRIDES)}),
+        encoding='utf-8')
     (dst / 'benchmark_gate.json').write_text(json.dumps({
         'CartPole-v1': {'passed': True, 'dropped': False, 'variant_used': 'zoo'},
         'Acrobot-v1': {'passed': True, 'dropped': False, 'variant_used': 'zoo'},
@@ -63,6 +73,36 @@ def test_refuses_blocked_or_missing_inputs(results):
     (results / 'learnability_gate.json').unlink()
     with pytest.raises(SystemExit):
         _build(results)
+
+
+@pytest.mark.parametrize('name,key,value,match', [
+    ('ceiling_gate_adopted.json', 'ceiling_rule', None, 'ceiling_rule'),
+    ('learnability_gate.json', 'ceiling', 0.5, 'ceiling'),
+    ('learnability_gate.json', 'overrides', {'num_rays': 64}, 'overrides'),
+    ('testbed_power.json', 'budget', 1_000_000, 'budget'),
+    ('testbed_power.json', 'overrides_hash', '0' * 16, 'overrides_hash'),
+])
+def test_refuses_gate_inputs_that_fail_the_sweeps_cross_checks(results, name, key, value, match):
+    # Plan 4 Task 9 ruling 7: build() applies testbed.sweep.check_gate_inputs
+    # (imported, not copied) before building anything.
+    d = json.loads((results / name).read_text())
+    if value is None:
+        d.pop(key)
+    else:
+        d[key] = value
+    (results / name).write_text(json.dumps(d))
+    with pytest.raises(SystemExit, match=match):
+        _build(results)
+
+
+def test_build_uses_the_sweeps_own_check_gate_inputs(results, monkeypatch):
+    import protocol.build_protocol as bp
+    import testbed.sweep as sweep
+    assert bp.check_gate_inputs is sweep.check_gate_inputs
+    seen = []
+    monkeypatch.setattr(bp, 'check_gate_inputs', lambda *a: seen.append(a))
+    _build(results)
+    assert len(seen) == 1 and seen[0][0]['overrides'] == FIXTURE_OVERRIDES
 
 
 def test_refuses_when_the_ceiling_gate_is_blocked(results):

@@ -2,7 +2,8 @@
 Assemble protocol/protocol.yaml from committed inputs (Revision 8 spec §3, §0.6).
 It refuses to build when any input is missing, when the ceiling search
 verdict is 'blocked' (results/ceiling_gate_blocked.json exists), when the
-learnability gate did not pass, when the benchmark gate does not cover
+learnability gate did not pass, when the three testbed gate outputs fail
+testbed.sweep.check_gate_inputs, when the benchmark gate does not cover
 exactly the declared environments, or when every benchmark environment was
 dropped. `--check` verifies that the committed file is exactly what the
 inputs produce.
@@ -36,7 +37,7 @@ for p in (REPO, REPO / 'deepracer'):
 
 from src.run_record import config_hash  # noqa: E402
 from testbed.gates import T5_ABSENT_GAP, T5_PRESENT_GAP, THRESHOLDS, v8_config  # noqa: E402
-from testbed.sweep import V8_CELL_EXTRAS  # noqa: E402
+from testbed.sweep import V8_CELL_EXTRAS, check_gate_inputs  # noqa: E402
 
 from analysis import stats  # noqa: E402
 from analysis.benchmark_verdicts import MARGIN as BENCHMARK_MARGIN  # noqa: E402
@@ -88,6 +89,11 @@ def build(results, repo=REPO) -> dict:
     if not learn.get('passed'):
         raise SystemExit('protocol build refused: learnability gate did not pass')
     power = _load(results, 'testbed_power.json')
+    # The same cross-provenance checks the v8 sweep applies before training
+    # (dominance ceiling_rule, learnability ran on the adopted overrides and
+    # its dominated sighted ceiling, power computed from that budget and
+    # those overrides) -- imported, never copied (Plan 4 Task 9 ruling 7).
+    check_gate_inputs(adopted, learn, power)
     bench = _load(results, 'benchmark_gate.json')
     if set(bench) != set(ENV_SPECS):
         raise SystemExit(

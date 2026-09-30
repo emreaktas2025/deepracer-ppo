@@ -15,16 +15,22 @@ import pytest
 
 import testbed.sweep as sweep
 from src.run_record import config_hash
+from testbed.gates import CEILING_RULE
 
 OVERRIDES = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=12)
 
 
+SIGHTED_CEILING = 0.95
+
+
 @pytest.fixture
 def results(tmp_path, monkeypatch):
-    (tmp_path / 'ceiling_gate_adopted.json').write_text(json.dumps({'overrides': OVERRIDES}))
+    (tmp_path / 'ceiling_gate_adopted.json').write_text(json.dumps(
+        {'overrides': OVERRIDES, 'ceiling_rule': CEILING_RULE,
+         'ceilings': {'sighted_k1': SIGHTED_CEILING}}))
     (tmp_path / 'learnability_gate.json').write_text(json.dumps(
         {'budget': 2_000_000, 'passed': True, 'overrides': OVERRIDES,
-         'overrides_hash': config_hash(OVERRIDES)}))
+         'overrides_hash': config_hash(OVERRIDES), 'ceiling': SIGHTED_CEILING}))
     (tmp_path / 'testbed_power.json').write_text(json.dumps(
         {'n': 12, 'budget': 2_000_000, 'overrides_hash': config_hash(OVERRIDES)}))
     monkeypatch.setattr(sweep, 'RESULTS_DIR', tmp_path)
@@ -301,3 +307,49 @@ def test_check_gate_inputs_is_reusable_and_accepts_a_consistent_triple(results):
         sweep.check_gate_inputs(adopted, learn, dict(power, budget=1))
     with pytest.raises(SystemExit, match='overrides'):
         sweep.check_gate_inputs({}, learn, power)
+
+
+# Plan 2 re-review minor 1 (Plan 4 Task 9 ruling 6): the adopted file must
+# carry the dominance rule the search now applies, and the learnability gate
+# must have run against that file's dominated sighted ceiling.
+
+def _triple(results):
+    load = lambda n: json.loads((results / n).read_text())  # noqa: E731
+    return (load('ceiling_gate_adopted.json'), load('learnability_gate.json'),
+            load('testbed_power.json'))
+
+
+@pytest.mark.parametrize('rule', [_DROP, None, 'raw ceilings'])
+def test_check_gate_inputs_refuses_an_adopted_file_without_the_dominance_rule(results, rule):
+    adopted, learn, power = _triple(results)
+    if rule is _DROP:
+        adopted.pop('ceiling_rule')
+    else:
+        adopted['ceiling_rule'] = rule
+    with pytest.raises(SystemExit, match='ceiling_rule'):
+        sweep.check_gate_inputs(adopted, learn, power)
+
+
+@pytest.mark.parametrize('ceiling', [_DROP, None, SIGHTED_CEILING - 0.01])
+def test_check_gate_inputs_refuses_a_learnability_ceiling_other_than_the_dominated_one(results, ceiling):
+    adopted, learn, power = _triple(results)
+    if ceiling is _DROP:
+        learn.pop('ceiling')
+    else:
+        learn['ceiling'] = ceiling
+    with pytest.raises(SystemExit, match='ceiling'):
+        sweep.check_gate_inputs(adopted, learn, power)
+
+
+def test_check_gate_inputs_refuses_the_pre_dominance_adopted_verdict(results):
+    # d0a8a91 committed the first search's verdict, adopted on RAW ceilings
+    # before the dominance rule existed: it records no ceiling_rule.
+    old = json.loads(subprocess.run(
+        ['git', 'show', 'd0a8a91:results/ceiling_gate_adopted.json'], capture_output=True,
+        text=True, check=True, cwd=sweep._TESTBED_ROOT.parent).stdout)
+    assert 'ceiling_rule' not in old
+    _, learn, power = _triple(results)
+    learn = dict(learn, overrides=old['overrides'], ceiling=old['ceilings']['sighted_k1'])
+    power = dict(power, overrides_hash=config_hash(old['overrides']))
+    with pytest.raises(SystemExit, match='ceiling_rule'):
+        sweep.check_gate_inputs(old, learn, power)

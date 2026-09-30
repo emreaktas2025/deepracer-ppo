@@ -7,6 +7,8 @@ smallest budget whose seed-mean endpoint is >= 0.70 x the sighted ceiling
 production budget. If 4M fails: STOP, BLOCKED -- the gate file then records
 passed=false, budget=null and status 'BLOCKED', which every consumer refuses.
 The gate file records the overrides it ran with and is written atomically.
+It refuses an adopted file whose `ceiling_rule` is not the dominance rule
+(gates.CEILING_RULE): such a file predates the rule and its ceilings are raw.
 
 Only the sighted arm is trained here. No blind, stacked, repeated or
 shuffled arm may train before prereg-v8.
@@ -42,7 +44,7 @@ _REPO = _ROOT.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from testbed.gates import BASE_V8  # noqa: E402
+from testbed.gates import BASE_V8, CEILING_RULE  # noqa: E402
 
 BUDGETS = (1_000_000, 2_000_000, 4_000_000)
 SEEDS = tuple(range(5))
@@ -132,6 +134,10 @@ def main(argv=None) -> int:
         raise SystemExit(f'learnability gate refused: {adopted_path} is missing (the ceiling '
                          'search did not adopt a configuration).')
     adopted = json.loads(adopted_path.read_text())
+    if adopted.get('ceiling_rule') != CEILING_RULE:
+        raise SystemExit(f'learnability gate refused: {adopted_path} records ceiling_rule '
+                         f"{adopted.get('ceiling_rule')!r}, not {CEILING_RULE!r}; its sighted "
+                         'ceiling is not the dominated one (spec §0.6). Re-run the ceiling search.')
     overrides = adopted['overrides']
     provenance = dict(overrides=overrides, overrides_hash=config_hash(overrides))
     ceiling = adopted['ceilings']['sighted_k1']

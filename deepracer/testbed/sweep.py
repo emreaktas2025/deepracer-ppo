@@ -192,19 +192,33 @@ def check_gate_inputs(adopted: dict, learn: dict, power: dict) -> None:
     """Cross-provenance of the three gate outputs, as loaded dicts: the
     adopted gate has overrides, the learnability gate passed (not BLOCKED) on
     exactly those overrides, and the power file was computed from that
-    gate's budget and overrides. Raises SystemExit naming the file on any
-    mismatch; returns None when consistent. Importable so that
-    protocol/build_protocol.py can apply the same checks without copying."""
+    gate's budget and overrides. The adopted file must also record the
+    nested-observation dominance rule (spec §0.6) the ceiling search applies
+    -- a file without it predates the rule and adopted on raw ceilings -- and
+    the learnability gate must have used that file's dominated sighted
+    ceiling. Raises SystemExit naming the file on any mismatch; returns None
+    when consistent. Importable so that protocol/build_protocol.py can apply
+    the same checks without copying."""
     from src.run_record import config_hash
+    from testbed.gates import CEILING_RULE
     overrides = adopted.get('overrides')
     if not isinstance(overrides, dict):
         raise SystemExit('Revision 8 grid refused: ceiling_gate_adopted.json records no overrides.')
+    if adopted.get('ceiling_rule') != CEILING_RULE:
+        raise SystemExit('Revision 8 grid refused: ceiling_gate_adopted.json records ceiling_rule '
+                         f"{adopted.get('ceiling_rule')!r}, not {CEILING_RULE!r} (a verdict from "
+                         'before the dominance rule); re-run the ceiling search.')
+    sighted = (adopted.get('ceilings') or {}).get('sighted_k1')
     if not learn.get('passed') or learn.get('budget') is None:
         raise SystemExit('Revision 8 grid refused: learnability_gate.json is BLOCKED '
                          f"(passed={learn.get('passed')!r}, budget={learn.get('budget')!r}).")
     if learn.get('overrides') != overrides:
         raise SystemExit('Revision 8 grid refused: learnability_gate.json overrides '
                          f"{learn.get('overrides')!r} do not equal the adopted overrides {overrides!r} "
+                         '(ceiling_gate_adopted.json); re-run the learnability gate.')
+    if sighted is None or learn.get('ceiling') != sighted:
+        raise SystemExit(f"Revision 8 grid refused: learnability_gate.json ceiling {learn.get('ceiling')!r} "
+                         f'does not equal the adopted dominated sighted_k1 ceiling {sighted!r} '
                          '(ceiling_gate_adopted.json); re-run the learnability gate.')
     if power.get('budget') != learn['budget']:
         raise SystemExit(f"Revision 8 grid refused: testbed_power.json budget {power.get('budget')!r} "
