@@ -18,10 +18,16 @@
   "equivalence_power": {
     "x1": 1.0,
     "x3": 1.0,
-    "x10": 0.5025
+    "x10": 0.493
   },
   "equivalence_margin_steps": 10.0,
   "equivalence_ci": 0.95,
-  "equivalence_sims": 400,
-  "equivalence_note": "P(D-A declared equivalent | true difference 0): both 95% CI bounds inside \u00b1equivalence_margin_steps, at n seeds per cell, per seed-SD bracket"
+  "equivalence_sims": 1000,
+  "equivalence_n_boot": 10000,
+  "equivalence_mc_se": {
+    "x1": 0.0,
+    "x3": 0.0,
+    "x10": 0.015809838708854686
+  },
+  "equivalence_note": "P(D-A declared equivalent | true difference 0): both 95% CI bounds inside \u00b1equivalence_margin_steps, at n seeds per cell, per seed-SD bracket, using the decision's own bootstrap resample count (equivalence_n_boot); equivalence_mc_se is each estimate's Monte Carlo standard error, sqrt(p(1-p)/equivalence_sims)"
 }
