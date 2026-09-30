@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import csv
+import io
+import os
 import re
 import subprocess
 import sys
@@ -37,13 +39,21 @@ def build(spec_paths, classification) -> list[dict]:
     return rows
 
 
-def main() -> None:
-    cls = yaml.safe_load((REPO / 'protocol' / 'revision_classification.yaml').read_text())
+def main(results=None) -> None:
+    """Write revision_audit.csv into `results` (default: the repo's results/),
+    atomically (temp file + os.replace) and in UTF-8."""
+    cls = yaml.safe_load((REPO / 'protocol' / 'revision_classification.yaml').read_text(encoding='utf-8'))
     rows = build([REPO / 'docs/specs/2026-09-08-observability-plateau-study-design.md',
                   REPO / 'docs/specs/2026-09-27-observability-study-rev8-design.md'], cls)
-    (REPO / 'results').mkdir(exist_ok=True)
-    with open(REPO / 'results' / 'revision_audit.csv', 'w', newline='') as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+    out = Path(results) if results is not None else REPO / 'results'
+    out.mkdir(parents=True, exist_ok=True)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+    target = out / 'revision_audit.csv'
+    tmp = target.with_name(target.name + '.tmp')
+    with open(tmp, 'w', newline='', encoding='utf-8') as f:
+        f.write(buf.getvalue())
+    os.replace(tmp, target)
     print(f'{len(rows)} revisions')
 
 

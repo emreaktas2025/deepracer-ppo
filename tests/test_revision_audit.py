@@ -31,3 +31,12 @@ def test_revision_1_uses_the_spec_files_creation_commit():
     expected_commit = log.splitlines()[0].split()[0]
     assert rows[0]['commit'] == expected_commit
     assert rows[0]['commit'] != rows[1]['commit']
+
+
+def test_main_writes_into_the_given_results_dir(tmp_path):
+    # Plan 4 Task 9 ruling 5: analysis.all passes --results through.
+    from analysis import revision_audit
+    revision_audit.main(tmp_path)
+    rows = list(__import__('csv').DictReader(open(tmp_path / 'revision_audit.csv', encoding='utf-8')))
+    assert [int(r['revision']) for r in rows] == list(range(1, 9))
+    assert not list(tmp_path.glob('*.tmp'))
