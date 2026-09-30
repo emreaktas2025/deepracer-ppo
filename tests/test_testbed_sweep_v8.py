@@ -14,14 +14,19 @@ import subprocess
 import pytest
 
 import testbed.sweep as sweep
+from src.run_record import config_hash
+
+OVERRIDES = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=12)
 
 
 @pytest.fixture
 def results(tmp_path, monkeypatch):
-    (tmp_path / 'ceiling_gate_adopted.json').write_text(json.dumps(
-        {'overrides': dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=12)}))
-    (tmp_path / 'learnability_gate.json').write_text(json.dumps({'budget': 2_000_000, 'passed': True}))
-    (tmp_path / 'testbed_power.json').write_text(json.dumps({'n': 12}))
+    (tmp_path / 'ceiling_gate_adopted.json').write_text(json.dumps({'overrides': OVERRIDES}))
+    (tmp_path / 'learnability_gate.json').write_text(json.dumps(
+        {'budget': 2_000_000, 'passed': True, 'overrides': OVERRIDES,
+         'overrides_hash': config_hash(OVERRIDES)}))
+    (tmp_path / 'testbed_power.json').write_text(json.dumps(
+        {'n': 12, 'budget': 2_000_000, 'overrides_hash': config_hash(OVERRIDES)}))
     monkeypatch.setattr(sweep, 'RESULTS_DIR', tmp_path)
     return tmp_path
 
@@ -123,3 +128,161 @@ def test_legacy_build_jobs_output_is_unchanged_by_the_budget_default_change():
     assert {cell_id for _, _, cell_id, _, _, _ in jobs} == {
         'ratio_k1', 'ratio_k4', 'absolute_k1', 'absolute_k4',
     }
+
+
+# ---------------------------------------------------------------------------
+# Final-review ruling I1: the guard freezes budget, seeds and configuration.
+
+def _git(tag='prereg-v8\n', ancestor=0, shown=None, porcelain=''):
+    """A fake `subprocess.run` for the git calls the guard makes. `shown`
+    maps a repo-relative path to the bytes `git show prereg-v8:<path>` prints."""
+    def fake_run(cmd, **kw):
+        if cmd[:2] == ['git', 'tag']:
+            return subprocess.CompletedProcess(cmd, 0, stdout=tag, stderr='')
+        if cmd[:2] == ['git', 'merge-base']:
+            return subprocess.CompletedProcess(cmd, ancestor, stdout='', stderr='')
+        if cmd[:2] == ['git', 'show']:
+            path = cmd[2].split(':', 1)[1]
+            if shown is None or path not in shown:
+                return subprocess.CompletedProcess(cmd, 128, stdout=b'', stderr=b'fatal: missing')
+            return subprocess.CompletedProcess(cmd, 0, stdout=shown[path], stderr=b'')
+        if cmd[:2] == ['git', 'status']:
+            return subprocess.CompletedProcess(cmd, 0, stdout=porcelain, stderr='')
+        raise AssertionError(f'unexpected command {cmd}')
+    return fake_run
+
+
+def _tagged(results):
+    return {f'results/{n}': (results / n).read_bytes() for n in sweep.FROZEN_INPUTS}
+
+
+def test_guard_passes_when_inputs_match_the_tag_and_are_clean(results, monkeypatch):
+    monkeypatch.setattr(sweep.subprocess, 'run', _git(shown=_tagged(results)))
+    sweep.assert_preregistered()
+
+
+@pytest.mark.parametrize('name', ['ceiling_gate_adopted.json', 'learnability_gate.json',
+                                  'testbed_power.json'])
+def test_guard_refuses_an_input_that_differs_from_the_tag(results, monkeypatch, name):
+    shown = _tagged(results)
+    shown[f'results/{name}'] = b'{"something": "else"}'
+    monkeypatch.setattr(sweep.subprocess, 'run', _git(shown=shown))
+    with pytest.raises(SystemExit, match=name):
+        sweep.assert_preregistered()
+
+
+def test_guard_refuses_an_input_missing_at_the_tag(results, monkeypatch):
+    shown = _tagged(results)
+    del shown['results/testbed_power.json']
+    monkeypatch.setattr(sweep.subprocess, 'run', _git(shown=shown))
+    with pytest.raises(SystemExit, match='testbed_power.json'):
+        sweep.assert_preregistered()
+
+
+def test_guard_refuses_a_modified_working_tree_input(results, monkeypatch):
+    monkeypatch.setattr(sweep.subprocess, 'run', _git(
+        shown=_tagged(results), porcelain=' M results/learnability_gate.json\n'))
+    with pytest.raises(SystemExit, match='learnability_gate.json'):
+        sweep.assert_preregistered()
+
+
+def test_budget_override_is_refused_for_v8_experiments(results, monkeypatch):
+    monkeypatch.setattr(sweep.subprocess, 'run', _git(shown=_tagged(results)))
+    monkeypatch.setattr(sweep.sys, 'argv', ['sweep.py', '--experiment', 'T3v8', '--budget', '1000'])
+    with pytest.raises(SystemExit, match='--budget'):
+        sweep.main()
+    monkeypatch.setattr(sweep.sys, 'argv', ['sweep.py', '--experiment', 'T3v8', '--budget', '1000',
+                                            '--dry-run'])
+    with pytest.raises(SystemExit, match='--budget'):
+        sweep.main()
+
+
+# v8_inputs cross-provenance: each refusal is a clear SystemExit, never a TypeError.
+
+def _rewrite(results, name, **changes):
+    d = json.loads((results / name).read_text())
+    for k, v in changes.items():
+        if v is _DROP:
+            d.pop(k, None)
+        else:
+            d[k] = v
+    (results / name).write_text(json.dumps(d))
+
+
+_DROP = object()
+
+
+@pytest.mark.parametrize('name,changes,match', [
+    ('learnability_gate.json', dict(passed=False, budget=None), 'BLOCKED'),
+    ('learnability_gate.json', dict(budget=None), 'BLOCKED'),
+    ('learnability_gate.json', dict(passed=False), 'BLOCKED'),
+    ('learnability_gate.json', dict(overrides=_DROP), 'overrides'),
+    ('learnability_gate.json', dict(overrides=dict(OVERRIDES, speed_noise_sigma=0.04)), 'overrides'),
+    ('testbed_power.json', dict(budget=_DROP), 'budget'),
+    ('testbed_power.json', dict(budget=1_000_000), 'budget'),
+    ('testbed_power.json', dict(overrides_hash='0' * 16), 'overrides_hash'),
+])
+def test_v8_inputs_refuses_inconsistent_gate_outputs(results, name, changes, match):
+    _rewrite(results, name, **changes)
+    with pytest.raises(SystemExit, match=match):
+        sweep.v8_inputs()
+
+
+def test_v8_inputs_refuses_a_missing_adopted_gate(results):
+    (results / 'ceiling_gate_adopted.json').rename(results / 'ceiling_gate_blocked.json')
+    with pytest.raises(SystemExit, match='ceiling_gate_adopted.json'):
+        sweep.v8_inputs()
+
+
+def test_v8_inputs_returns_the_frozen_triple(results):
+    overrides, budget, seeds = sweep.v8_inputs()
+    assert overrides == OVERRIDES and budget == 2_000_000 and seeds == tuple(range(12))
+
+
+# Resume: a cached run file is reused only if its config and budget match the job.
+
+def _job(results):
+    return sweep.build_jobs(['T2v8'], 2_000_000)[0]
+
+
+def _cache(tmp_path, monkeypatch, job, **changes):
+    monkeypatch.setattr(sweep, 'SWEEP_DIR', tmp_path / 'sweeps')
+    sweep_dir, experiment, cell_id, cfg_dict, seed, budget = job
+    path = sweep.result_path(sweep_dir, cell_id, seed)
+    path.parent.mkdir(parents=True)
+    rec = dict(experiment=experiment, cell_id=cell_id, seed=seed,
+               config=json.loads(json.dumps(cfg_dict)), budget=budget)
+    rec.update(changes)
+    path.write_text(json.dumps(rec))
+    return path
+
+
+def test_resume_reuses_a_matching_cached_run(results, tmp_path, monkeypatch):
+    job = _job(results)
+    path = _cache(tmp_path, monkeypatch, job)
+    before = path.read_bytes()
+    assert sweep.cached_run_ok(job) is True
+    assert sweep._run_one(job) == (str(path), 'skipped')
+    assert path.read_bytes() == before
+
+
+def test_resume_reports_a_missing_run_as_not_cached(results, tmp_path, monkeypatch):
+    monkeypatch.setattr(sweep, 'SWEEP_DIR', tmp_path / 'sweeps')
+    assert sweep.cached_run_ok(_job(results)) is False
+
+
+@pytest.mark.parametrize('changes', [dict(budget=1_000_000),
+                                     dict(config={'num_frames': 99}),
+                                     dict(budget=_DROP)])
+def test_resume_refuses_a_cached_run_with_another_config_or_budget(results, tmp_path, monkeypatch, changes):
+    job = _job(results)
+    changes = {k: v for k, v in changes.items() if v is not _DROP}
+    path = _cache(tmp_path, monkeypatch, job, **changes)
+    if 'budget' not in changes and len(changes) == 0:
+        rec = json.loads(path.read_text()); rec.pop('budget'); path.write_text(json.dumps(rec))
+    before = path.read_bytes()
+    with pytest.raises(SystemExit, match=path.name):
+        sweep.cached_run_ok(job)
+    with pytest.raises(SystemExit, match=path.name):
+        sweep._run_one(job)
+    assert path.read_bytes() == before

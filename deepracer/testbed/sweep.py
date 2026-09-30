@@ -35,7 +35,9 @@ recorded so they are auditable rather than silent:
 Every run's full config, seed and endpoint statistics are written to
 `deepracer/sweeps/<sweep_dir>/<cell_id>__seed<seed>.json`, one file per
 run, keyed by (sweep_dir, cell_id, seed) via the path. A run whose file
-already exists is skipped without being retrained, which is what makes an
+already exists -- and records the job's own config and budget; any other
+file stops the sweep rather than being reused -- is skipped without being
+retrained, which is what makes an
 interrupted sweep resumable at the level of individual runs rather than
 whole experiments. `sweep_dir` is normally just the experiment name, but can
 be overridden with `--tag` -- used for the pre-registered T1 budget-
@@ -175,11 +177,43 @@ GRIDS = {'T1': grid_t1, 'T2': grid_t2, 'T3': grid_t3, 'T4': grid_t4, 'T5': grid_
 RESULTS_DIR = _TESTBED_ROOT.parent / 'results'
 
 
+FROZEN_INPUTS = ('ceiling_gate_adopted.json', 'learnability_gate.json', 'testbed_power.json')
+
+
+def _load_input(name: str) -> dict:
+    path = RESULTS_DIR / name
+    if not path.exists():
+        raise SystemExit(f'Revision 8 grid refused: {path} is missing (no adopted testbed; '
+                         f'spec §4.2-4.5 gates must pass first).')
+    return json.loads(path.read_text())
+
+
 def v8_inputs() -> tuple[dict, int, tuple[int, ...]]:
-    overrides = json.loads((RESULTS_DIR / 'ceiling_gate_adopted.json').read_text())['overrides']
-    budget = json.loads((RESULTS_DIR / 'learnability_gate.json').read_text())['budget']
-    n = json.loads((RESULTS_DIR / 'testbed_power.json').read_text())['n']
-    return overrides, int(budget), tuple(range(int(n)))
+    """The adopted overrides, the production budget and the seeds, read from
+    the three gate outputs and checked against each other: the learnability
+    gate must have passed on exactly the adopted overrides, and the power
+    file must have been computed from that gate's budget and overrides.
+    Every refusal is a SystemExit naming the file."""
+    from src.run_record import config_hash
+    overrides = _load_input('ceiling_gate_adopted.json')['overrides']
+    learn = _load_input('learnability_gate.json')
+    if not learn.get('passed') or learn.get('budget') is None:
+        raise SystemExit('Revision 8 grid refused: learnability_gate.json is BLOCKED '
+                         f"(passed={learn.get('passed')!r}, budget={learn.get('budget')!r}).")
+    if learn.get('overrides') != overrides:
+        raise SystemExit('Revision 8 grid refused: learnability_gate.json overrides '
+                         f"{learn.get('overrides')!r} do not equal the adopted overrides {overrides!r} "
+                         '(ceiling_gate_adopted.json); re-run the learnability gate.')
+    power = _load_input('testbed_power.json')
+    if power.get('budget') != learn['budget']:
+        raise SystemExit(f"Revision 8 grid refused: testbed_power.json budget {power.get('budget')!r} "
+                         f"does not equal the learnability budget {learn['budget']!r}; re-run "
+                         'analysis/testbed_power.py.')
+    if power.get('overrides_hash') != config_hash(overrides):
+        raise SystemExit(f"Revision 8 grid refused: testbed_power.json overrides_hash "
+                         f"{power.get('overrides_hash')!r} does not equal the adopted overrides' "
+                         f'{config_hash(overrides)!r}; re-run analysis/testbed_power.py.')
+    return overrides, int(learn['budget']), tuple(range(int(power['n'])))
 
 
 def _v8_cells(cell_id: str, extra: dict) -> list[tuple[str, TestbedConfig, int]]:
@@ -241,10 +275,41 @@ def assert_preregistered() -> None:
                          capture_output=True, text=True, cwd=_TESTBED_ROOT.parent)
     if anc.returncode != 0:
         raise SystemExit('Revision 8 grid refused: HEAD does not descend from prereg-v8.')
+    # The gate outputs that fix the configuration, budget and seeds must be
+    # exactly the frozen ones: byte-identical to prereg-v8's and unmodified.
+    for name in FROZEN_INPUTS:
+        rel = f'results/{name}'
+        tagged = subprocess.run(['git', 'show', f'prereg-v8:{rel}'], capture_output=True,
+                                cwd=_TESTBED_ROOT.parent)
+        current = RESULTS_DIR / name
+        if tagged.returncode != 0 or not current.exists() or tagged.stdout != current.read_bytes():
+            raise SystemExit(f'Revision 8 grid refused: {rel} differs from (or is missing at) '
+                             'its prereg-v8 version.')
+        status = subprocess.run(['git', 'status', '--porcelain', '--', rel], capture_output=True,
+                                text=True, cwd=_TESTBED_ROOT.parent)
+        if status.stdout.strip():
+            raise SystemExit(f'Revision 8 grid refused: {rel} is modified in the working tree '
+                             f'({status.stdout.strip()!r}).')
 
 
 def result_path(sweep_dir: str, cell_id: str, seed: int) -> Path:
     return SWEEP_DIR / sweep_dir / f'{cell_id}__seed{seed}.json'
+
+
+def cached_run_ok(job: tuple[str, str, str, dict, int, int]) -> bool:
+    """True if the job's result file exists and records the job's own config
+    and budget; False if absent. A file recording anything else is never
+    silently reused or overwritten: SystemExit naming it."""
+    sweep_dir, _, cell_id, cfg_dict, seed, budget = job
+    path = result_path(sweep_dir, cell_id, seed)
+    if not path.exists():
+        return False
+    rec = json.loads(path.read_text())
+    if rec.get('config') != json.loads(json.dumps(cfg_dict)) or rec.get('budget') != budget:
+        raise SystemExit(f"Cached run file '{path}' records a different config or budget "
+                         f"(budget {rec.get('budget')!r} vs {budget!r}) than this job; refusing to "
+                         'reuse or overwrite it.')
+    return True
 
 
 def _run_one(job: tuple[str, str, str, dict, int, int]) -> tuple[str, str]:
@@ -256,7 +321,7 @@ def _run_one(job: tuple[str, str, str, dict, int, int]) -> tuple[str, str]:
     """
     sweep_dir, experiment, cell_id, cfg_dict, seed, budget = job
     path = result_path(sweep_dir, cell_id, seed)
-    if path.exists():
+    if cached_run_ok(job):
         return str(path), 'skipped'
 
     import torch
@@ -334,7 +399,8 @@ def main() -> None:
         help=(
             'Total training timesteps per run. Default: BUDGET (2,000,000) for '
             "legacy (T1-T5) experiments; the learnability-gate budget "
-            '(results/learnability_gate.json) for Revision 8 (v8) experiments.'
+            '(results/learnability_gate.json) for Revision 8 (v8) experiments, '
+            'where passing --budget is refused.'
         ),
     )
     parser.add_argument(
@@ -357,6 +423,10 @@ def main() -> None:
         parser.error('--tag requires a single --experiment, not "all".')
 
     experiments = list(GRIDS) if args.experiment == 'all' else [args.experiment]
+    is_v8 = any(experiment in GRIDS_V8 for experiment in experiments)
+    if is_v8 and args.budget is not None:
+        raise SystemExit('--budget is refused for Revision 8 experiments; the budget is frozen '
+                         'in results/learnability_gate.json (spec §4.3).')
 
     if args.dry_run:
         total = 0
@@ -370,14 +440,14 @@ def main() -> None:
         print(f'TOTAL: {total} runs')
         return
 
-    if any(experiment in GRIDS_V8 for experiment in experiments):
+    if is_v8:
         assert_preregistered()
-        budget = args.budget if args.budget is not None else v8_inputs()[1]
+        budget = v8_inputs()[1]
     else:
         budget = args.budget if args.budget is not None else BUDGET
 
     jobs = build_jobs(experiments, budget, tag=args.tag)
-    pending = [job for job in jobs if not result_path(job[0], job[2], job[4]).exists()]
+    pending = [job for job in jobs if not cached_run_ok(job)]
     skipped = len(jobs) - len(pending)
     print(f'{len(jobs)} runs requested, {skipped} already done, {len(pending)} to run '
           f'with {args.workers} workers.')
