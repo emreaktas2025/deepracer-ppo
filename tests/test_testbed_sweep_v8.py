@@ -353,3 +353,12 @@ def test_check_gate_inputs_refuses_the_pre_dominance_adopted_verdict(results):
     power = dict(power, overrides_hash=config_hash(old['overrides']))
     with pytest.raises(SystemExit, match='ceiling_rule'):
         sweep.check_gate_inputs(old, learn, power)
+
+
+def test_t5_cells_use_the_gates_own_inertias():
+    # Final review minor: V8_CELL_EXTRAS imports T5_INERTIAS from testbed.gates
+    # (the inertias the T5 predictions were derived at), never a retyped copy.
+    import testbed.gates as gates
+    import testbed.sweep as sweep
+    assert sweep.T5_INERTIAS is gates.T5_INERTIAS
+    assert sorted({e['inertia'] for e in sweep.V8_CELL_EXTRAS['T5v8'].values()}) == sorted(gates.T5_INERTIAS)

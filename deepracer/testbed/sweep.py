@@ -62,6 +62,7 @@ if str(_TESTBED_ROOT) not in sys.path:
     sys.path.insert(0, str(_TESTBED_ROOT))
 
 from testbed.env import TestbedConfig  # noqa: E402
+from testbed.gates import T5_INERTIAS  # noqa: E402  (the inertias the T5 predictions use)
 
 BUDGET = 2_000_000                    # spec §0 Revision 5 -- measured, not asserted
 ROBUSTNESS_BUDGET = 500_000           # spec §0 Revision 5 -- T1 budget-robustness check
@@ -263,7 +264,7 @@ V8_CELL_EXTRAS: dict[str, dict[str, dict]] = {
     },
     'T4v8': {f'severe{fs}': dict(num_frames=1, first_severe_corner_at=fs) for fs in (100, 150, 200)},
     'T5v8': {f'inertia{i}_k{k}': dict(inertia=i, num_frames=k)
-             for i in (0.0, 0.75, 0.96) for k in (1, 4)},
+             for i in T5_INERTIAS for k in (1, 4)},
 }
 
 
