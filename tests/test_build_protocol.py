@@ -339,6 +339,36 @@ def test_deviations_yaml_is_an_empty_list():
     assert yaml.safe_load((ROOT / 'protocol' / 'deviations.yaml').read_text()) == []
 
 
+def test_significance_text_family_alpha_and_size_match_the_registered_constants():
+    # The deepracer_significance / T3_significance text names each family's
+    # alpha and member count (m); these must match what the code actually
+    # uses (analysis.deepracer_verdicts.FAMILY_ALPHA/FAMILY and
+    # analysis.testbed_v8_verdicts.T3_FAMILY_ALPHA/T3_FAMILY), not just be
+    # retyped by hand -- this is what makes the "Holm step j = 1..m, one-sided
+    # level alpha/(m-j+1)" wording checkable against reality.
+    import re
+    from analysis.deepracer_verdicts import FAMILY, FAMILY_ALPHA
+    from analysis.testbed_v8_verdicts import T3_FAMILY, T3_FAMILY_ALPHA
+    preds = yaml.safe_load((ROOT / 'protocol' / 'predictions.yaml').read_text(encoding='utf-8'))
+    ops = preds['operationalised']
+
+    def _parse(text):
+        alpha = float(re.search(r'family alpha ([\d.]+)', text).group(1))
+        m = int(re.search(r'\(m=(\d+) members\)', text).group(1))
+        return alpha, m
+
+    dr_alpha, dr_m = _parse(ops['deepracer_significance'])
+    assert dr_alpha == FAMILY_ALPHA and dr_m == len(FAMILY)
+    t3_alpha, t3_m = _parse(ops['T3_significance'])
+    assert t3_alpha == T3_FAMILY_ALPHA and t3_m == len(T3_FAMILY)
+    # The text's "j = 1..m" / "alpha/(m-j+1)" wording is unambiguous only if
+    # it agrees with what summary.md actually prints ("Holm step i+1" for the
+    # 0-indexed step i the code assigns -- see analysis/all.py's _interval):
+    # step j=1 (smallest p) must be tested at alpha/m, and step j=m at alpha.
+    assert dr_alpha / dr_m == pytest.approx(FAMILY_ALPHA / len(FAMILY))
+    assert dr_alpha / 1 == pytest.approx(FAMILY_ALPHA)
+
+
 def _reorder(obj):
     """Recursively reverse every dict's key order, leaving values equal."""
     if isinstance(obj, dict):

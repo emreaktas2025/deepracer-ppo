@@ -238,6 +238,9 @@ def _check_sessions_descend_from_freeze(name: str, manifest: dict) -> None:
         if not sha or sha == 'unknown':
             _refuse(f'{name}: session {i} records git_sha {sha!r}, so it cannot be shown to descend '
                     f'from {PREREG_TAG}')
+        if not re.fullmatch(r'[0-9a-f]{40}', sha):
+            _refuse(f'{name}: session {i} records git_sha {sha!r}, which is not a 40-character lowercase '
+                    'hex commit id, so it is refused before any git ancestry check')
         anc = subprocess.run(['git', 'merge-base', '--is-ancestor', PREREG_TAG, sha], capture_output=True,
                              text=True, cwd=Path(bp.REPO))
         if anc.returncode != 0:

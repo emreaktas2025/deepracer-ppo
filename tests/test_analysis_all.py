@@ -292,6 +292,25 @@ def test_deepracer_hypotheses_are_not_testable_when_the_gates_fail(tmp_path):
         assert rows[f'deepracer {h}'] == 'not testable'
 
 
+def test_gates_failing_marks_every_clause_descriptive_in_verdicts_and_summary(tmp_path):
+    protocol = _protocol()
+    for cell in DR_CELLS['cells']:
+        for s in DR_CELLS['seeds']:
+            _write_dr_run(tmp_path / 'dr', cell, s, length=60 if cell != 'P' else 35)  # C, P both fail
+    _run(tmp_path, protocol)
+    dv = json.loads((tmp_path / 'out' / 'deepracer_verdicts.json').read_text(encoding='utf-8'))
+    assert not dv['verdicts']['gates_pass']
+    clause_labels = {label for h in dv['hypotheses'].values() for label in
+                     (c['label'] for c in h['clauses'].values())}
+    assert clause_labels == {'descriptive'}
+    text = (tmp_path / 'out' / 'summary.md').read_text(encoding='utf-8')
+    clauses_section = text.split('## Clauses', 1)[1]
+    for line in clauses_section.splitlines():
+        if line.startswith('| deepracer '):
+            cells = [c.strip() for c in line.strip('|').split('|')]
+            assert cells[2] == 'descriptive', line
+
+
 # ------------------------------------------------------------- testbed gate
 
 def test_testbed_gate_accepts_a_complete_experiment(tmp_path):
@@ -834,6 +853,20 @@ def test_run_dirs_next_to_a_non_directory_named_like_a_run_still_load(tmp_path):
 def test_refuses_a_session_whose_git_sha_is_unknown(sha):
     manifest = _manifest('C', 1)
     manifest['sessions'][0]['git_sha'] = sha
+    with pytest.raises(SystemExit, match='C_seed1.*git_sha'):
+        aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])
+
+
+def test_refuses_a_non_full_hex_sha_such_as_head_before_any_git_call(monkeypatch):
+    # 'HEAD' (or a short hash, or anything not exactly 40 lowercase hex chars)
+    # must be refused before the git ancestry check ever runs.
+    def _no_merge_base(cmd, **kw):
+        if cmd[:3] == ['git', 'merge-base', '--is-ancestor']:
+            raise AssertionError('git merge-base must not run for a non-hex sha')
+        return _git()(cmd, **kw)
+    monkeypatch.setattr(aa.subprocess, 'run', _no_merge_base)
+    manifest = _manifest('C', 1)
+    manifest['sessions'][0]['git_sha'] = 'HEAD'
     with pytest.raises(SystemExit, match='C_seed1.*git_sha'):
         aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])
 

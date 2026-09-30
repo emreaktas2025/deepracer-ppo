@@ -34,7 +34,13 @@ ALPHA = FAMILY_ALPHA
 N_SEEDS = REQUIRED_SEEDS
 BRACKETS = (1, 3, 10)       # seed SD = k x the archived within-seed noise
 POWER, SIMS = 0.8, 400
-EQ_SIMS = 400               # equivalence-power simulations per bracket
+# The equivalence-power simulation's inner bootstrap must match the decision's
+# own resample count (stats.N_BOOT = 10,000), not some smaller stand-in --
+# otherwise its precision does not match what a real D-A comparison gets.
+# At stats.N_BOOT resamples, one simulation takes ~0.17s (measured); 1,000
+# sims x 3 SD brackets is ~500s (~8.5 minutes), the largest round sims count
+# that keeps the whole statement() call under about 10 minutes.
+EQ_SIMS = 1_000              # equivalence-power simulations per bracket
 HOLM_ALPHA = ALPHA / FAMILY_SIZE           # 0.01: the strictest (smallest-p) Holm step
 CI = 1.0 - 2.0 * HOLM_ALPHA                # 0.98: two-sided percentile CI whose lower
                                             # bound is the one-sided HOLM_ALPHA quantile
@@ -70,6 +76,12 @@ def statement(window, source: str = V1_RUN) -> dict:
     window = np.asarray(window, float)
     sd0 = archived_window_sd(window)
     n = N_SEEDS
+    eq_power = {f'x{k}': stats.equivalence_power(k * sd0, n, EQ_MARGIN_STEPS, sims=EQ_SIMS,
+                                                 n_boot=stats.N_BOOT, ci=stats.CI,
+                                                 rng=np.random.default_rng(0))
+                for k in BRACKETS}
+    # Monte Carlo SE of a simulated proportion phat over EQ_SIMS trials.
+    eq_mc_se = {k: float(np.sqrt(p * (1.0 - p) / EQ_SIMS)) for k, p in eq_power.items()}
     return dict(
         source=source, window_episodes=int(window.size), window_mean=float(window.mean()),
         within_seed_sd_of_window_mean=sd0,
@@ -80,13 +92,14 @@ def statement(window, source: str = V1_RUN) -> dict:
              'bracketed at 1x/3x/10x of the archived within-seed noise; the MDE is computed at the '
              'strictest Holm step (one-sided alpha=0.01) for the 5-member family, so a non-significant '
              'comparison at any Holm step is read against these bracketed values',
-        equivalence_power={f'x{k}': stats.equivalence_power(k * sd0, n, EQ_MARGIN_STEPS, sims=EQ_SIMS,
-                                                            n_boot=N_BOOT, ci=stats.CI,
-                                                            rng=np.random.default_rng(0))
-                           for k in BRACKETS},
+        equivalence_power=eq_power,
         equivalence_margin_steps=EQ_MARGIN_STEPS, equivalence_ci=stats.CI, equivalence_sims=EQ_SIMS,
+        equivalence_n_boot=stats.N_BOOT, equivalence_mc_se=eq_mc_se,
         equivalence_note='P(D-A declared equivalent | true difference 0): both 95% CI bounds inside '
-                         '±equivalence_margin_steps, at n seeds per cell, per seed-SD bracket',
+                         '±equivalence_margin_steps, at n seeds per cell, per seed-SD bracket, using '
+                         'the decision\'s own bootstrap resample count (equivalence_n_boot); '
+                         'equivalence_mc_se is each estimate\'s Monte Carlo standard error, '
+                         'sqrt(p(1-p)/equivalence_sims)',
     )
 
 

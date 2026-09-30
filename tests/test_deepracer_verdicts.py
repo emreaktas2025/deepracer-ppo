@@ -183,6 +183,23 @@ def test_every_clause_depending_on_a_failed_cell_is_not_testable():
     assert table['H_dones']['label'] == stats.REFUTED                  # does not depend on D
 
 
+def test_gates_failing_marks_every_clause_descriptive_not_confirmed_or_refuted():
+    """Spec §6: when C does not reproduce or P does not escape, every other
+    cell is descriptive only -- not just the overall hypothesis label but
+    each individual clause (e.g. an escape-rule clause that would otherwise
+    read confirmed/refuted off the actual seed counts)."""
+    runs = {'C': _cell(lambda t: 60), 'P': _cell(lambda t: 34), 'A': _cell(ESC), 'D': _cell(ESC),
+            'E': _cell(lambda t: 34), 'B': _cell(lambda t: 36), 'F': _cell(lambda t: 34)}
+    v = dv.cell_verdicts(runs)
+    assert not v['gates_pass']                                   # C fails to plateau, P fails to escape
+    comps = dv.comparisons(runs, np.random.default_rng(0))
+    table = dv.hypothesis_table(v, comps)
+    for h in table.values():
+        assert h['label'] == stats.NOT_TESTABLE
+        for clause in h['clauses'].values():
+            assert clause['label'] == stats.DESCRIPTIVE
+
+
 def test_a_failed_c_or_p_run_leaves_every_hypothesis_not_testable():
     runs = _h_obs_runs()
     runs['C'] = runs['C'][:4]

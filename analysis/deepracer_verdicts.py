@@ -178,7 +178,11 @@ def hypothesis_table(v: dict, comps: dict) -> dict:
     }
     out = {}
     for h, cl in clauses.items():
-        # Spec §6: C must reproduce and P escape, or every other cell is descriptive only.
+        # Spec §6: C must reproduce and P escape, or every other cell is descriptive only --
+        # each clause keeps its estimate but its label becomes "descriptive", not the
+        # confirmed/refuted/inconclusive it would carry as a live decision.
+        if not v['gates_pass']:
+            cl = {name: dict(c, label=stats.DESCRIPTIVE) for name, c in cl.items()}
         label = stats.combine(c['label'] for c in cl.values()) if v['gates_pass'] else stats.NOT_TESTABLE
         out[h] = dict(clauses=cl, label=label, consistent=label == stats.CONFIRMED, predicted=HYPOTHESES[h])
     return out
