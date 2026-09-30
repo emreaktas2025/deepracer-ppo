@@ -16,13 +16,16 @@ import yaml
 
 import analysis.all as aa
 from protocol.build_protocol import cell_hash
-from benchmarks.envs import ARMS
+from benchmarks.envs import ARMS, ENV_SPECS
+from benchmarks.sweep import EVAL_EPISODES, _provenance as bench_provenance
+from src.run_record import manifest_hparams
 
 ROOT = Path(__file__).resolve().parents[1]
 OVERRIDES = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=52)
 TB_BUDGET = 1_000_000
 TB_SEEDS = [0, 1, 2, 3, 4]
 DR_CELLS = yaml.safe_load((ROOT / 'pace' / 'cells.yaml').read_text())
+PPO = yaml.safe_load((ROOT / 'deepracer' / 'configs' / 'hyper_params.yaml').read_text())
 
 
 # ---------------------------------------------------------------- fixtures
@@ -42,9 +45,13 @@ def _testbed_section():
 def _protocol(**sections):
     p = dict(
         testbed=_testbed_section(),
-        benchmarks=dict(envs={'CartPole-v1': 'zoo'}, arms=list(ARMS), seeds=[0, 1, 2]),
+        benchmarks=dict(envs={'CartPole-v1': 'zoo'}, arms=list(ARMS), seeds=[0, 1, 2],
+                        budget={'CartPole-v1': ENV_SPECS['CartPole-v1']['zoo']['n_timesteps']},
+                        zoo={'CartPole-v1': json.loads(json.dumps(ENV_SPECS['CartPole-v1']['zoo']))},
+                        eval_episodes=EVAL_EPISODES),
         deepracer=dict(budget=DR_CELLS['budget'], world=DR_CELLS['world'], seeds=DR_CELLS['seeds'],
-                       cells={c: dict(f, hash=cell_hash(f)) for c, f in DR_CELLS['cells'].items()}),
+                       cells={c: dict(f, hash=cell_hash(f)) for c, f in DR_CELLS['cells'].items()},
+                       ppo=manifest_hparams(PPO)),
         predictions=yaml.safe_load((ROOT / 'protocol' / 'predictions.yaml').read_text(encoding='utf-8')),
     )
     p.update(sections)
@@ -75,7 +82,7 @@ def _write_tb(root, exp, cells=None, seeds=TB_SEEDS, nd=None):
 
 def _bench_record(env, arm, seed, variant='zoo', ret=1.0):
     return dict(final_window_return=ret, eval_return=ret, episodes=10,
-                provenance=dict(env=env, arm=arm, seed=seed, variant=variant))
+                provenance=bench_provenance(env, arm, seed, variant))
 
 
 def _write_bench(root, protocol, env='CartPole-v1', skip=None, ret=None):
@@ -90,7 +97,7 @@ def _write_bench(root, protocol, env='CartPole-v1', skip=None, ret=None):
 
 def _manifest(cell, seed, **config_changes):
     cfg = dict(DR_CELLS['cells'][cell], seed=seed, total_timesteps=DR_CELLS['budget'], obs_dim=256,
-               learning_rate=3e-4, racing_line_world=None)
+               racing_line_world=None, **manifest_hparams(PPO))
     cfg.update(config_changes)
     return dict(config=cfg, config_hash='x' * 16, sessions=[], completed=True)
 
@@ -111,9 +118,13 @@ def _write_dr_run(root, cell, seed, length=35, world=None, manifest=None, last_s
     return d
 
 
-def _run(tmp_path, protocol, **roots):
+def _run(tmp_path, protocol, deviations=(), **roots):
+    dev = tmp_path / 'deviations.yaml'
+    if not dev.exists():
+        dev.write_text(yaml.safe_dump(list(deviations)), encoding='utf-8')
     kw = dict(testbed_root=tmp_path / 'tb', bench_root=tmp_path / 'bench',
-              deepracer_root=tmp_path / 'dr', geometry=tmp_path / 'geometry_prediction.json')
+              deepracer_root=tmp_path / 'dr', geometry=tmp_path / 'geometry_prediction.json',
+              deviations=dev)
     kw.update(roots)
     out = tmp_path / 'out'
     return aa.run(results=out, protocol=protocol, **kw), out
@@ -245,7 +256,7 @@ def test_all_deepracer_cells_give_hypotheses_and_geometry(tmp_path):
         for s in DR_CELLS['seeds']:
             _write_dr_run(tmp_path / 'dr', cell, s, length=length)
     (tmp_path / 'geometry_prediction.json').write_text(json.dumps(dict(predicted_steps=34.0)))
-    _run(tmp_path, protocol)
+    _run(tmp_path, protocol, deviations=[_arrived(34.0)])
     rows = _summary(tmp_path / 'out')
     assert rows['deepracer H_obs'] == 'confirmed'
     assert rows['deepracer H_reward'] == 'refuted'
@@ -447,7 +458,8 @@ def test_summary_lists_not_yet_run_when_there_is_no_data(tmp_path):
     out = aa.run(results=tmp_path, protocol={'predictions': {'testbed': {'T2': 'x'}, 'benchmarks': 'y',
                                                              'deepracer': {'H_obs': 'z'}}},
                  testbed_root=tmp_path / 'none', bench_root=tmp_path / 'none', deepracer_root=tmp_path / 'none',
-                 geometry=tmp_path / 'none' / 'geometry_prediction.json')
+                 geometry=tmp_path / 'none' / 'geometry_prediction.json',
+                 deviations=ROOT / 'protocol' / 'deviations.yaml')
     text = (tmp_path / 'summary.md').read_text(encoding='utf-8')
     assert 'not yet run' in text and out['summary_rows'] >= 3
 
@@ -494,11 +506,13 @@ def test_main_end_to_end_against_a_tmp_repo(tmp_path, monkeypatch):
     (repo / 'results').mkdir(parents=True)
     _write_repo_tree(repo, repo / 'results')
     monkeypatch.setattr(bp, 'REPO', repo)
+    monkeypatch.setattr(aa.subprocess, 'run', _git(tag=''))        # before the freeze
     assert bp.main([]) == 0
     out = tmp_path / 'out'
     empty = tmp_path / 'empty'
     assert aa.main(['--results', str(out), '--testbed-root', str(empty), '--bench-root', str(empty),
-                    '--deepracer-root', str(empty), '--geometry', str(empty / 'g.json')]) == 0
+                    '--deepracer-root', str(empty), '--geometry', str(empty / 'g.json'),
+                    '--deviations', str(ROOT / 'protocol' / 'deviations.yaml')]) == 0
     assert (out / 'revision_audit.csv').read_text(encoding='utf-8').startswith('revision,')
     rows = _summary(out)
     assert rows and set(rows.values()) == {'not yet run'}
@@ -508,7 +522,8 @@ def test_main_end_to_end_against_a_tmp_repo(tmp_path, monkeypatch):
     target.write_text(target.read_text(encoding='utf-8') + '# tampered\n', encoding='utf-8')
     with pytest.raises(SystemExit, match='protocol.yaml'):
         aa.main(['--results', str(out), '--testbed-root', str(empty), '--bench-root', str(empty),
-                 '--deepracer-root', str(empty), '--geometry', str(empty / 'g.json')])
+                 '--deepracer-root', str(empty), '--geometry', str(empty / 'g.json'),
+                 '--deviations', str(ROOT / 'protocol' / 'deviations.yaml')])
 
 
 def test_default_data_roots_are_the_writers_own():
@@ -518,3 +533,272 @@ def test_default_data_roots_are_the_writers_own():
     assert tsweep.result_path('T2v8', 'k1', 0) == aa.TESTBED_ROOT / 'T2v8' / 'k1__seed0.json'
     assert aa.BENCH_ROOT == bsweep.RAW
     assert aa.GEOMETRY == ROOT / 'results' / 'geometry_prediction.json'
+
+
+# ============================================================ fix round 1
+
+import subprocess  # noqa: E402
+
+_REAL_RUN = subprocess.run
+
+
+def _git(tag='prereg-v8\n', shown=None, show_rc=0):
+    """A fake subprocess.run for `git tag --list` and `git show <tag>:protocol/protocol.yaml`;
+    every other command (the revision audit's read-only `git log`) runs for real."""
+    def fake_run(cmd, **kw):
+        if cmd[:2] == ['git', 'log']:
+            return _REAL_RUN(cmd, **kw)
+        if cmd[:3] == ['git', 'tag', '--list']:
+            return subprocess.CompletedProcess(cmd, 0, stdout=tag, stderr='')
+        if cmd[:2] == ['git', 'show']:
+            assert cmd[2] == 'prereg-v8:protocol/protocol.yaml'
+            return subprocess.CompletedProcess(cmd, show_rc, stdout=shown or b'', stderr=b'')
+        raise AssertionError(f'unexpected command {cmd}')
+    return fake_run
+
+
+# item 1: frozen means the tag
+
+def test_frozen_check_passes_when_protocol_yaml_is_the_tagged_one(tmp_path, monkeypatch):
+    target = tmp_path / 'protocol.yaml'
+    target.write_bytes(b'frozen: 1\n')
+    monkeypatch.setattr(aa.subprocess, 'run', _git(shown=b'frozen: 1\n'))
+    aa.check_frozen(target, data_present=True)
+
+
+@pytest.mark.parametrize('shown,rc', [(b'frozen: 2\n', 0), (b'', 128)])
+def test_frozen_check_refuses_a_protocol_yaml_other_than_the_tagged_one(tmp_path, monkeypatch, shown, rc):
+    target = tmp_path / 'protocol.yaml'
+    target.write_bytes(b'frozen: 1\n')
+    monkeypatch.setattr(aa.subprocess, 'run', _git(shown=shown, show_rc=rc))
+    with pytest.raises(SystemExit, match='prereg-v8'):
+        aa.check_frozen(target, data_present=False)
+
+
+def test_frozen_check_without_the_tag_refuses_only_when_outcome_data_exists(tmp_path, monkeypatch):
+    target = tmp_path / 'protocol.yaml'
+    target.write_bytes(b'x: 1\n')
+    monkeypatch.setattr(aa.subprocess, 'run', _git(tag=''))
+    aa.check_frozen(target, data_present=False)
+    with pytest.raises(SystemExit, match='prereg-v8'):
+        aa.check_frozen(target, data_present=True)
+
+
+def test_outcome_data_presence_covers_every_tier(tmp_path):
+    roots = dict(testbed_root=tmp_path / 'tb', bench_root=tmp_path / 'bench', deepracer_root=tmp_path / 'dr')
+    assert not aa.outcome_data_present(**roots)
+    (tmp_path / 'tb' / 'T4v8').mkdir(parents=True)
+    assert aa.outcome_data_present(**roots)
+    (tmp_path / 'tb' / 'T4v8').rename(tmp_path / 'tb' / 'moved')
+    (tmp_path / 'bench').mkdir()
+    (tmp_path / 'bench' / 'CartPole-v1__full__seed0.json').write_text('{}')
+    assert aa.outcome_data_present(**roots)
+    (tmp_path / 'bench' / 'CartPole-v1__full__seed0.json').rename(tmp_path / 'bench' / 'x.txt')
+    _write_dr_run(tmp_path / 'dr', 'C', 0)
+    assert aa.outcome_data_present(**roots)
+
+
+def _main_args(out, tb, bench, dr, geometry, deviations):
+    return ['--results', str(out), '--testbed-root', str(tb), '--bench-root', str(bench),
+            '--deepracer-root', str(dr), '--geometry', str(geometry), '--deviations', str(deviations)]
+
+
+def _tmp_repo(tmp_path, monkeypatch):
+    import protocol.build_protocol as bp
+    from tests.test_build_protocol import _write_repo_tree
+    repo = tmp_path / 'repo'
+    (repo / 'results').mkdir(parents=True)
+    _write_repo_tree(repo, repo / 'results')
+    monkeypatch.setattr(bp, 'REPO', repo)
+    monkeypatch.setattr(aa.subprocess, 'run', _git(tag=''))
+    assert bp.main([]) == 0
+    return repo
+
+
+def test_main_refuses_outcome_data_before_the_tag(tmp_path, monkeypatch):
+    _tmp_repo(tmp_path, monkeypatch)
+    (tmp_path / 'tb' / 'T2v8').mkdir(parents=True)
+    with pytest.raises(SystemExit, match='prereg-v8'):
+        aa.main(_main_args(tmp_path / 'out', tmp_path / 'tb', tmp_path / 'e', tmp_path / 'e',
+                           tmp_path / 'e' / 'g.json', ROOT / 'protocol' / 'deviations.yaml'))
+    assert not (tmp_path / 'out' / 'revision_audit.csv').exists()
+
+
+def test_main_refuses_a_rebuilt_protocol_that_is_not_the_tagged_one(tmp_path, monkeypatch):
+    repo = _tmp_repo(tmp_path, monkeypatch)
+    tagged = (repo / 'protocol' / 'protocol.yaml').read_bytes()
+    monkeypatch.setattr(aa.subprocess, 'run', _git(shown=tagged))
+    e = tmp_path / 'e'
+    args = _main_args(tmp_path / 'out', e, e, e, e / 'g.json', ROOT / 'protocol' / 'deviations.yaml')
+    assert aa.main(args) == 0
+    # A post-freeze edit to an input plus a rebuild passes --check but not the tag.
+    cells = yaml.safe_load((repo / 'pace' / 'cells.yaml').read_text())
+    cells['budget'] = 800_000
+    (repo / 'pace' / 'cells.yaml').write_text(yaml.safe_dump(cells))
+    import protocol.build_protocol as bp
+    assert bp.main([]) == 0 and bp.main(['--check']) == 0
+    with pytest.raises(SystemExit, match='prereg-v8'):
+        aa.main(args)
+
+
+# item 4: the revision audit is written only after the refusal checks pass
+
+def test_main_writes_no_revision_audit_when_the_data_is_refused(tmp_path, monkeypatch):
+    repo = _tmp_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(aa.subprocess, 'run', _git(shown=(repo / 'protocol' / 'protocol.yaml').read_bytes()))
+    (tmp_path / 'tb' / 'T2v8').mkdir(parents=True)            # present, incomplete
+    e = tmp_path / 'e'
+    with pytest.raises(SystemExit, match='T2v8'):
+        aa.main(_main_args(tmp_path / 'out', tmp_path / 'tb', e, e, e / 'g.json',
+                           ROOT / 'protocol' / 'deviations.yaml'))
+    assert not (tmp_path / 'out' / 'revision_audit.csv').exists()
+
+
+# item 2a: DeepRacer provenance
+
+_DROP_KEY = object()
+
+
+@pytest.mark.parametrize('value', ['reInvent2019_wide', _DROP_KEY])
+def test_refuses_a_run_whose_racing_line_world_is_not_unset(value):
+    manifest = _manifest('C', 0)
+    if value is _DROP_KEY:
+        manifest['config'].pop('racing_line_world')
+    else:
+        manifest['config']['racing_line_world'] = value
+    with pytest.raises(SystemExit, match='C_seed0.*racing_line_world'):
+        aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])
+
+
+@pytest.mark.parametrize('key', ['learning_rate', 'ent_coef', 'anneal_lr'])
+def test_refuses_a_run_whose_ppo_hyperparameter_differs(key):
+    manifest = _manifest('C', 2)
+    manifest['config'][key] = not PPO[key] if isinstance(PPO[key], bool) else PPO[key] * 2
+    with pytest.raises(SystemExit, match=f'C_seed2.*{key}'):
+        aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])
+
+
+def test_refuses_when_the_protocol_records_no_ppo_hyperparameters():
+    protocol = _protocol()
+    del protocol['deepracer']['ppo']
+    with pytest.raises(SystemExit, match='ppo'):
+        aa.check_deepracer_run('C', _manifest('C', 0), protocol, world=DR_CELLS['world'])
+
+
+# item 2b: benchmark provenance
+
+@pytest.mark.parametrize('field,value', [('budget', 50_000), ('eval_episodes', 5),
+                                         ('zoo', {'n_envs': 1})])
+def test_benchmark_gate_refuses_a_record_with_other_provenance(tmp_path, field, value):
+    protocol = _protocol()
+    _write_bench(tmp_path / 'bench', protocol)
+    p = tmp_path / 'bench' / 'CartPole-v1__masked_k2__seed0.json'
+    rec = json.loads(p.read_text())
+    rec['provenance'][field] = value
+    p.write_text(json.dumps(rec))
+    with pytest.raises(SystemExit, match='CartPole-v1__masked_k2__seed0.json'):
+        _run(tmp_path, protocol)
+
+
+def test_benchmark_gate_refuses_when_the_code_no_longer_matches_the_frozen_budget(tmp_path):
+    # Records made by today's code, but the protocol froze another budget.
+    protocol = _protocol()
+    protocol['benchmarks']['budget']['CartPole-v1'] = 50_000
+    _write_bench(tmp_path / 'bench', protocol)
+    with pytest.raises(SystemExit, match='budget'):
+        _run(tmp_path, protocol)
+
+
+# item 3: the geometry input is the deviations.yaml "input arrived" entry
+
+def _arrived(predicted, **extra):
+    return dict(date='2026-10-10', kind='input arrived', input='geometry_prediction',
+                what='geometry probe measured on ICE', predicted_steps=predicted,
+                outcome_data_seen=False, **extra)
+
+
+def _c_cell(tmp_path, length=35):
+    for s in DR_CELLS['seeds']:
+        _write_dr_run(tmp_path / 'dr', 'C', s, length=length)
+
+
+def test_geometry_is_not_yet_run_without_the_input_arrived_entry(tmp_path):
+    _c_cell(tmp_path)
+    (tmp_path / 'geometry_prediction.json').write_text(json.dumps(dict(predicted_steps=34.0)))
+    _run(tmp_path, _protocol())
+    assert _summary(tmp_path / 'out')['deepracer geometry'] == 'not yet run'
+
+
+def test_geometry_is_evaluated_when_the_entry_matches(tmp_path):
+    _c_cell(tmp_path)
+    (tmp_path / 'geometry_prediction.json').write_text(
+        json.dumps(dict(predicted_steps=50.0, min_radius_m=0.7, step_dist_m=0.05)))
+    _run(tmp_path, _protocol(), deviations=[_arrived(50.0, min_radius_m=0.7, step_dist_m=0.05)])
+    assert _summary(tmp_path / 'out')['deepracer geometry'] == 'refuted'      # 35 vs 50 +- 10
+
+
+@pytest.mark.parametrize('entry,write_json', [
+    (_arrived(34.0), False),                                  # entry, but no prediction file
+    (_arrived(33.0), True),                                   # predicted_steps differs
+    (_arrived(34.0, min_radius_m=0.9), True),                 # a recorded input differs
+])
+def test_geometry_refuses_a_prediction_that_is_not_the_recorded_input(tmp_path, entry, write_json):
+    _c_cell(tmp_path)
+    if write_json:
+        (tmp_path / 'geometry_prediction.json').write_text(
+            json.dumps(dict(predicted_steps=34.0, min_radius_m=0.7)))
+    with pytest.raises(SystemExit, match='geometry'):
+        _run(tmp_path, _protocol(), deviations=[entry])
+
+
+def test_geometry_refuses_two_input_arrived_entries(tmp_path):
+    (tmp_path / 'geometry_prediction.json').write_text(json.dumps(dict(predicted_steps=34.0)))
+    with pytest.raises(SystemExit, match='geometry'):
+        _run(tmp_path, _protocol(), deviations=[_arrived(34.0), _arrived(34.0)])
+
+
+# item 6: non-finite values are written as the strings "inf" / "-inf" / "nan"
+
+def test_an_infinite_geometry_prediction_is_written_as_the_string_inf(tmp_path):
+    _c_cell(tmp_path)
+    # geometry_prediction.main writes json.dumps(out) -> the non-standard token Infinity
+    (tmp_path / 'geometry_prediction.json').write_text(json.dumps(dict(predicted_steps=float('inf'))))
+    _run(tmp_path, _protocol(), deviations=[_arrived(float('inf'))])
+    text = (tmp_path / 'out' / 'deepracer_verdicts.json').read_text(encoding='utf-8')
+    assert 'Infinity' not in text and 'NaN' not in text
+    dv = json.loads(text)
+    assert dv['geometry']['predicted_steps'] == 'inf' and dv['geometry']['passes'] is False
+    assert _summary(tmp_path / 'out')['deepracer geometry'] == 'refuted'
+
+
+def test_write_json_converts_every_non_finite_value(tmp_path):
+    import numpy as np
+    aa._write_json(tmp_path / 'x.json', dict(a=float('nan'), b=[np.float64('-inf'), np.float32(1.5)],
+                                             c=(np.inf,), d=np.array([1.0, np.nan]), e=np.bool_(True)))
+    assert json.loads((tmp_path / 'x.json').read_text()) == dict(
+        a='nan', b=['-inf', 1.5], c=['inf'], d=[1.0, 'nan'], e=True)
+
+
+# item 5: run-dir discovery
+
+def test_non_directories_named_like_runs_are_ignored(tmp_path):
+    (tmp_path / 'dr').mkdir()
+    (tmp_path / 'dr' / 'C_seed0.tar').write_text('archive')
+    _run(tmp_path, _protocol())
+    assert not (tmp_path / 'out' / 'deepracer_verdicts.json').exists()
+
+
+@pytest.mark.parametrize('missing', ['manifest.json', 'episodes.csv', 'configs/environment_params.yaml'])
+def test_a_run_dir_missing_a_record_is_refused_by_name(tmp_path, missing):
+    d = _write_dr_run(tmp_path / 'dr', 'C', 0)
+    (d / missing).rename(d / 'moved_aside')
+    with pytest.raises(SystemExit, match='C_seed0'):
+        _run(tmp_path, _protocol())
+
+
+def test_run_dirs_next_to_a_non_directory_named_like_a_run_still_load(tmp_path):
+    _c_cell(tmp_path)
+    (tmp_path / 'dr' / 'P_seed0.tar').write_text('archive')
+    _run(tmp_path, _protocol())
+    dv = json.loads((tmp_path / 'out' / 'deepracer_verdicts.json').read_text(encoding='utf-8'))
+    assert set(dv['verdicts']) == {'C', 'gates_pass'}

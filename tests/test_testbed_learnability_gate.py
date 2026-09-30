@@ -205,3 +205,17 @@ def test_gate_refuses_the_committed_pre_dominance_verdict(tmp_path, monkeypatch)
     monkeypatch.setattr(learnability_gate, '_run_all', lambda *a, **k: 1 / 0)
     with pytest.raises(SystemExit, match='ceiling_rule'):
         learnability_gate.main([])
+
+
+@pytest.mark.parametrize('ceilings', [None, {}, {'blind_k1': 0.7}])
+def test_gate_refuses_an_adopted_file_without_a_sighted_ceiling(tmp_path, monkeypatch, ceilings):
+    # Fix round 1, item 7: a clear SystemExit, not a KeyError/TypeError.
+    results = tmp_path / 'results'
+    _adopted(results)
+    d = json.loads((results / 'ceiling_gate_adopted.json').read_text())
+    d['ceilings'] = ceilings
+    (results / 'ceiling_gate_adopted.json').write_text(json.dumps(d))
+    monkeypatch.setattr(learnability_gate, 'RESULTS', results)
+    monkeypatch.setattr(learnability_gate, '_run_all', lambda *a, **k: 1 / 0)
+    with pytest.raises(SystemExit, match='sighted_k1'):
+        learnability_gate.main([])

@@ -227,3 +227,17 @@ def test_stop_then_resume_gives_the_same_episode_count_as_one_uninterrupted_run(
     m = json.loads((split / 'manifest.json').read_text())
     assert m['completed'] is True and len(m['sessions']) == 2
     assert [s['start_step'] for s in m['sessions']] == [0, 16]
+
+
+def test_manifest_hparams_are_exactly_run_records_shared_keys(run_module, tmp_path, monkeypatch):
+    # Plan 4 Task 9 fix round 1: the PPO hyperparameters recorded in the
+    # manifest are the ones named by src.run_record.MANIFEST_HPARAM_KEYS, the
+    # single list protocol/build_protocol.py freezes and analysis/all.py checks.
+    from src.run_record import HYPER_PARAMS_FILE, MANIFEST_HPARAM_KEYS
+    monkeypatch.delenv('WORLD_NAME', raising=False)
+    assert run_module.HYPER_PARAMS_PATH == HYPER_PARAMS_FILE
+    run_module.run(dict(SMALL), run_dir=str(tmp_path))
+    cfg = json.loads((tmp_path / 'manifest.json').read_text())['config']
+    cell_keys = {'obs_dim', 'total_timesteps', 'seed', 'reward', 'stack_mode', 'num_frames',
+                 'fix_dones', 'racing_line_world'}
+    assert set(cfg) == cell_keys | set(MANIFEST_HPARAM_KEYS)

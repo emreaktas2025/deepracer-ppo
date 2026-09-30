@@ -25,6 +25,24 @@ EPISODE_FIELDS: tuple[str, ...] = (
 )
 
 
+# The PPO hyperparameters run.py records in each manifest's config next to the
+# cell fields (so a resume under different values is refused), read from
+# HYPER_PARAMS_FILE (relative to deepracer/, run.py's working directory).
+# protocol/build_protocol.py freezes them from here and analysis/all.py
+# requires every DeepRacer run to match them -- one list, never a copy.
+HYPER_PARAMS_FILE: str = 'configs/hyper_params.yaml'
+MANIFEST_HPARAM_KEYS: tuple[str, ...] = (
+    'learning_rate', 'ent_coef', 'gamma', 'gae_lambda', 'clip_coef',
+    'num_steps', 'num_epochs', 'minibatch_size', 'vf_coef',
+    'max_grad_norm', 'anneal_lr',
+)
+
+
+def manifest_hparams(hparams) -> dict:
+    """The MANIFEST_HPARAM_KEYS subset of a hyperparameter mapping, in that order."""
+    return {k: hparams[k] for k in MANIFEST_HPARAM_KEYS}
+
+
 def config_hash(config: dict) -> str:
     """The cell identity used by the protocol (Plan 4 calls this too)."""
     return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]

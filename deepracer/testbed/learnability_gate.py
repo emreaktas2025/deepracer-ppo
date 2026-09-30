@@ -140,7 +140,10 @@ def main(argv=None) -> int:
                          'ceiling is not the dominated one (spec §0.6). Re-run the ceiling search.')
     overrides = adopted['overrides']
     provenance = dict(overrides=overrides, overrides_hash=config_hash(overrides))
-    ceiling = adopted['ceilings']['sighted_k1']
+    ceiling = (adopted.get('ceilings') or {}).get('sighted_k1')
+    if ceiling is None:
+        raise SystemExit(f'learnability gate refused: {adopted_path} records no ceilings.sighted_k1 '
+                         '(the dominated sighted ceiling the 0.70 threshold is taken from).')
     threshold = FRACTION_OF_CEILING * ceiling
     tried = []
     for budget in BUDGETS:

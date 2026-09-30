@@ -5,9 +5,12 @@ One command regenerates every result (Revision 8 spec §3):
 
 It first runs `protocol/build_protocol.py --check` and refuses to continue
 unless protocol/protocol.yaml exists and is exactly what its committed inputs
-produce. Then it reads only raw run records plus that protocol.yaml, and
-refuses (SystemExit naming the file, cell or run) anything that does not
-match the pre-registration:
+produce. Frozen means the tag: once `prereg-v8` exists, protocol.yaml must also
+be byte-identical to `git show prereg-v8:protocol/protocol.yaml` (a post-freeze
+input edit plus a rebuild passes --check but not this); before the tag, any
+outcome data in any tier is refused. Then it reads only raw run records plus
+that protocol.yaml, and refuses (SystemExit naming the file, cell or run)
+anything that does not match the pre-registration:
 
   testbed     every T*v8 record's config hash equals the protocol's frozen
               cell hash, its budget equals the protocol budget, and every
@@ -16,16 +19,25 @@ match the pre-registration:
               incomplete one is refused. T3's blind k=1 baseline is T2v8's k1
               cell, so T3v8 without T2v8 is refused.
   benchmarks  every record's env is a protocol env run with the protocol's
-              variant, and each present env has every arm x seed.
+              variant, its provenance is exactly benchmarks.sweep._provenance
+              for it and carries the frozen budget, zoo settings and eval
+              episodes, and each present env has every arm x seed.
   deepracer   every run's cell fields hash to the protocol's FROZEN cell
-              hash (and that stored hash is self-consistent), its budget
-              and world are the protocol's, its seed is a protocol seed, and
+              hash (and that stored hash is self-consistent), its PPO
+              hyperparameters, budget and world are the protocol's, its
+              racing_line_world is unset, its seed is a protocol seed, and
               each present cell has every protocol seed and ran to the end.
+  geometry    the prediction file must match protocol/deviations.yaml's single
+              "input arrived" entry (spec §0.6); without that entry the
+              geometry row is "not yet run".
 
 Outputs, all written atomically (temp file + os.replace) in UTF-8, into
---results: revision_audit.csv, testbed_verdicts.json, benchmark_verdicts.json,
-deepracer_verdicts.json (each only when its data exists) and summary.md, one
-row per registered prediction: confirmed / refuted / not testable / not yet run.
+--results, and only after every refusal check has passed: revision_audit.csv,
+testbed_verdicts.json, benchmark_verdicts.json, deepracer_verdicts.json (each
+only when its data exists) and summary.md, one row per registered prediction:
+confirmed / refuted / not testable / not yet run. JSON is strict
+(allow_nan=False): a non-finite number is written as the string "inf", "-inf"
+or "nan" (e.g. an infinite predicted plateau, which never passes).
 
 Each tier's bootstrap uses a fresh generator seeded with stats.RNG_SEED, so a
 verdict never depends on which other tiers happen to have data yet.
@@ -35,8 +47,10 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -52,7 +66,7 @@ import protocol.build_protocol as bp  # noqa: E402
 from protocol.build_protocol import cell_hash  # noqa: E402
 
 from analysis import stats  # noqa: E402
-from benchmarks.sweep import RAW as BENCH_ROOT  # noqa: E402
+from benchmarks.sweep import RAW as BENCH_ROOT, _provenance as bench_provenance  # noqa: E402
 from testbed.sweep import SWEEP_DIR as TESTBED_ROOT  # noqa: E402
 
 # Where the ICE run directories (pace/run_cell.sh's
@@ -61,6 +75,12 @@ DEEPRACER_ROOT = REPO / 'deepracer' / 'sweeps' / 'rev8' / 'deepracer'
 # analysis/geometry_prediction.py's output (the registered procedure applied
 # to the ICE probe's geometry.csv).
 GEOMETRY = REPO / 'results' / 'geometry_prediction.json'
+# Every change after the freeze, including the geometry "input arrived" entry.
+DEVIATIONS = REPO / 'protocol' / 'deviations.yaml'
+PREREG_TAG = 'prereg-v8'
+# geometry_prediction.json fields a deviations.yaml "input arrived" entry may
+# record; each one it records must match. predicted_steps is required.
+GEOMETRY_INPUT_KEYS = ('predicted_steps', 'min_radius_m', 'step_dist_m', 'radius_action', 'tolerance')
 
 CELL_FIELDS = ('reward', 'num_frames', 'stack_mode', 'fix_dones')
 TESTBED_EXPERIMENTS = ('T2v8', 'T3v8', 'T4v8', 'T5v8')
@@ -81,12 +101,20 @@ def _read_json(path: Path) -> dict:
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
-def _json_default(o):
-    if isinstance(o, np.generic):
-        return o.item()
+def _finite(o):
+    """JSON-ready copy: numpy scalars/arrays to Python, and every non-finite
+    float to the string 'inf', '-inf' or 'nan' (strict JSON has no Infinity/NaN)."""
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
     if isinstance(o, np.ndarray):
-        return o.tolist()
-    raise TypeError(f'not JSON serialisable: {type(o).__name__}')
+        return _finite(o.tolist())
+    if isinstance(o, np.generic):
+        o = o.item()
+    if isinstance(o, float) and not math.isfinite(o):
+        return 'nan' if math.isnan(o) else ('inf' if o > 0 else '-inf')
+    return o
 
 
 def _write_text(path: Path, text: str) -> None:
@@ -96,7 +124,35 @@ def _write_text(path: Path, text: str) -> None:
 
 
 def _write_json(path: Path, obj) -> None:
-    _write_text(path, json.dumps(obj, indent=2, default=_json_default, ensure_ascii=False) + '\n')
+    _write_text(path, json.dumps(_finite(obj), indent=2, allow_nan=False, ensure_ascii=False) + '\n')
+
+
+# --------------------------------------------------------------- the freeze
+
+def outcome_data_present(testbed_root, bench_root, deepracer_root) -> bool:
+    """Any outcome data in any tier: a T*v8 experiment directory, a benchmark
+    record, or a DeepRacer run directory."""
+    return (any((Path(testbed_root) / e).is_dir() for e in TESTBED_EXPERIMENTS)
+            or (Path(bench_root).is_dir() and any(Path(bench_root).glob('*.json')))
+            or (Path(deepracer_root).is_dir() and any(d.is_dir() for d in Path(deepracer_root).glob('*_seed*'))))
+
+
+def check_frozen(protocol_path, data_present: bool) -> None:
+    """Frozen means the tag. With prereg-v8: protocol.yaml must be byte-identical
+    to the tagged one. Without it: nothing is frozen yet, so any outcome data
+    is refused."""
+    repo = Path(bp.REPO)
+    tags = subprocess.run(['git', 'tag', '--list', PREREG_TAG], capture_output=True, text=True, cwd=repo)
+    if PREREG_TAG not in tags.stdout.split():
+        if data_present:
+            _refuse(f'outcome data is present but the {PREREG_TAG} tag does not exist '
+                    '(spec §3: nothing is analysed before the freeze)')
+        return
+    shown = subprocess.run(['git', 'show', f'{PREREG_TAG}:protocol/protocol.yaml'], capture_output=True,
+                           cwd=repo)
+    if shown.returncode != 0 or shown.stdout != Path(protocol_path).read_bytes():
+        _refuse(f'{protocol_path} is not byte-identical to {PREREG_TAG}:protocol/protocol.yaml '
+                '(a post-freeze change must be recorded in protocol/deviations.yaml, not rebuilt)')
 
 
 # ----------------------------------------------------------------- DeepRacer
@@ -126,6 +182,16 @@ def check_deepracer_run(cell: str, manifest: dict, protocol: dict, *, world) -> 
     if cell_hash(fields) != stored:
         _refuse(f'{name}: cell fields {fields} hash to {cell_hash(fields)!r}, not the frozen '
                 f'{stored!r} in protocol.yaml')
+    if 'racing_line_world' not in cfg or cfg['racing_line_world'] is not None:
+        _refuse(f"{name}: racing_line_world is {cfg.get('racing_line_world', '<absent>')!r}; the cells "
+                'train with WORLD_NAME unset (pace/run_cell.sh), so it must be recorded as null')
+    ppo = dr.get('ppo')
+    if not ppo:
+        _refuse(f'{name}: protocol.yaml records no deepracer.ppo hyperparameters to check against')
+    diff = {k: (cfg.get(k, '<absent>'), v) for k, v in ppo.items() if k not in cfg or cfg[k] != v}
+    if diff:
+        _refuse(f'{name}: PPO hyperparameters differ from protocol.yaml deepracer.ppo '
+                f'(run vs frozen): ' + ', '.join(f'{k}: {a!r} vs {b!r}' for k, (a, b) in diff.items()))
     if cfg.get('total_timesteps') != dr['budget']:
         _refuse(f"{name}: budget (total_timesteps) {cfg.get('total_timesteps')!r} is not the "
                 f"protocol budget {dr['budget']!r}")
@@ -143,12 +209,21 @@ def _run_world(run_dir: Path):
     return (yaml.safe_load(p.read_text(encoding='utf-8')) or {}).get('WORLD_NAME')
 
 
+def _run_dirs(root) -> list[Path]:
+    return [d for d in sorted(Path(root).glob('*_seed*')) if d.is_dir()]
+
+
 def check_deepracer_root(root: Path, protocol: dict) -> set:
     """Every run directory matches the protocol; every present cell has every
     protocol seed and ran to the end. Returns the set of present cells."""
     from analysis import deepracer_verdicts as dv
     seeds_by_cell: dict = {}
-    for d in sorted(Path(root).glob('*_seed*')):
+    for d in _run_dirs(root):
+        missing = [f for f in ('manifest.json', 'episodes.csv', 'configs/environment_params.yaml')
+                   if not (d / f).is_file()]
+        if missing:
+            _refuse(f'{d.name}: run directory {d} has no {", ".join(missing)} (the manifest, the '
+                    'episodes and the world it trained on must all be verifiable)')
         cell = d.name.split('_seed')[0]
         manifest = _read_json(d / 'manifest.json')
         seed = check_deepracer_run(cell, manifest, protocol, world=_run_world(d))
@@ -168,8 +243,43 @@ def check_deepracer_root(root: Path, protocol: dict) -> set:
     return set(seeds_by_cell)
 
 
-def _deepracer(root: Path, protocol: dict, geometry: Path) -> dict:
-    if not Path(root).exists() or not any(Path(root).glob('*_seed*')):
+def _geometry_input(geometry: Path, deviations: Path):
+    """The geometry prediction, if protocol/deviations.yaml records it as
+    arrived (spec §0.6): None without that entry; refused if the entry and
+    the prediction file disagree, or if there is more than one entry."""
+    if not Path(deviations).exists():
+        _refuse(f'{deviations} is missing')
+    entries = [d for d in (yaml.safe_load(Path(deviations).read_text(encoding='utf-8')) or [])
+               if isinstance(d, dict) and d.get('kind') == 'input arrived'
+               and d.get('input') == 'geometry_prediction']
+    if not entries:
+        return None
+    if len(entries) > 1:
+        _refuse(f'geometry: {deviations} has {len(entries)} "input arrived" entries for the geometry '
+                'prediction; exactly one is allowed')
+    entry = entries[0]
+    if 'predicted_steps' not in entry:
+        _refuse(f'geometry: the {deviations} "input arrived" entry records no predicted_steps')
+    if not Path(geometry).exists():
+        _refuse(f'geometry: {deviations} records the input as arrived but {geometry} is missing')
+    pred = _read_json(geometry)
+    for k in GEOMETRY_INPUT_KEYS:
+        if k in entry and not _same(entry[k], pred.get(k)):
+            _refuse(f'geometry: {geometry} has {k}={pred.get(k)!r} but the {deviations} "input arrived" '
+                    f'entry records {entry[k]!r}')
+    return pred
+
+
+def _same(a, b) -> bool:
+    numeric = (int, float)
+    if isinstance(a, numeric) and isinstance(b, numeric) and not isinstance(a, bool) and not isinstance(b, bool):
+        return float(a) == float(b)
+    return a == b
+
+
+def _deepracer(root: Path, protocol: dict, geometry: Path, deviations: Path) -> dict:
+    geometry_input = _geometry_input(geometry, deviations)
+    if not Path(root).is_dir() or not _run_dirs(root):
         return {}
     from analysis import deepracer_verdicts as dv
     from analysis.geometry_prediction import passes
@@ -183,8 +293,8 @@ def _deepracer(root: Path, protocol: dict, geometry: Path) -> dict:
             out.update(comparisons=comps, hypotheses=dv.hypothesis_table(out['verdicts'], comps, rng))
     except ValueError as e:
         _refuse(f'deepracer: {e}')
-    if 'C' in present and Path(geometry).exists():
-        predicted = float(_read_json(geometry)['predicted_steps'])
+    if 'C' in present and geometry_input is not None:
+        predicted = float(geometry_input['predicted_steps'])
         observed = stats.iqm(out['verdicts']['C']['endpoints'])
         out['geometry'] = dict(predicted_steps=predicted, observed_c_iqm=observed,
                                passes=passes(predicted, observed), source=Path(geometry).name)
@@ -270,6 +380,15 @@ def check_benchmark_root(root: Path, protocol: dict) -> dict:
                     f"{b['envs'][env]!r} for {env}")
         if arm not in b['arms'] or seed not in b['seeds']:
             _refuse(f'{p}: arm {arm!r} / seed {seed!r} is not in the protocol grid')
+        expected = bench_provenance(env, arm, seed, b['envs'][env])
+        if prov != expected:
+            keys = sorted(k for k in set(prov) | set(expected) if prov.get(k) != expected.get(k))
+            _refuse(f'{p}: provenance differs from benchmarks.sweep._provenance in {keys}')
+        frozen = dict(budget=(b.get('budget') or {}).get(env), zoo=(b.get('zoo') or {}).get(env),
+                      eval_episodes=b.get('eval_episodes'))
+        for k, v in frozen.items():
+            if prov[k] != v:
+                _refuse(f'{p}: provenance {k} {prov[k]!r} is not the frozen protocol {k} {v!r} for {env}')
         seen.setdefault(env, set()).add((arm, seed))
     for env, got in seen.items():
         missing = sorted({(a, s) for a in b['arms'] for s in b['seeds']} - got)
@@ -331,13 +450,23 @@ def _cell(s) -> str:
     return str(s).replace('|', '\\|').replace('\n', ' ')
 
 
-def run(results, protocol, testbed_root, bench_root, deepracer_root, geometry=GEOMETRY) -> dict:
-    results = Path(results)
+def analyse(protocol, testbed_root, bench_root, deepracer_root, geometry=GEOMETRY,
+            deviations=DEVIATIONS) -> dict:
+    """Every refusal check and every verdict; writes nothing."""
     tb = _testbed(testbed_root, protocol)
     bv = _benchmarks(bench_root, protocol)
-    dv = _deepracer(deepracer_root, protocol, geometry)
-    rows = _summary_rows(protocol, tb, bv, dv)       # refuses before anything is written
+    dv = _deepracer(deepracer_root, protocol, geometry, deviations)
+    return dict(tb=tb, bv=bv, dv=dv, rows=_summary_rows(protocol, tb, bv, dv))
 
+
+def run(results, protocol, testbed_root, bench_root, deepracer_root, geometry=GEOMETRY,
+        deviations=DEVIATIONS) -> dict:
+    return write(results, analyse(protocol, testbed_root, bench_root, deepracer_root, geometry, deviations))
+
+
+def write(results, analysis: dict) -> dict:
+    results = Path(results)
+    tb, bv, dv, rows = analysis['tb'], analysis['bv'], analysis['dv'], analysis['rows']
     results.mkdir(parents=True, exist_ok=True)
     if tb:
         _write_json(results / 'testbed_verdicts.json', tb)
@@ -359,16 +488,20 @@ def main(argv=None) -> int:
     p.add_argument('--bench-root', default=str(BENCH_ROOT))
     p.add_argument('--deepracer-root', default=str(DEEPRACER_ROOT))
     p.add_argument('--geometry', default=str(GEOMETRY))
+    p.add_argument('--deviations', default=str(DEVIATIONS))
     a = p.parse_args(argv)
     if bp.main(['--check']) != 0:
         _refuse('protocol/protocol.yaml is missing or differs from its inputs '
                 '(python protocol/build_protocol.py --check)')
-    protocol = yaml.safe_load((Path(bp.REPO) / 'protocol' / 'protocol.yaml').read_text(encoding='utf-8'))
+    protocol_path = Path(bp.REPO) / 'protocol' / 'protocol.yaml'
+    roots = (Path(a.testbed_root), Path(a.bench_root), Path(a.deepracer_root))
+    check_frozen(protocol_path, outcome_data_present(*roots))
+    protocol = yaml.safe_load(protocol_path.read_text(encoding='utf-8'))
+    analysis = analyse(protocol, *roots, Path(a.geometry), Path(a.deviations))   # every refusal first
     from analysis import revision_audit
     Path(a.results).mkdir(parents=True, exist_ok=True)
     revision_audit.main(a.results)
-    out = run(a.results, protocol, Path(a.testbed_root), Path(a.bench_root), Path(a.deepracer_root),
-              Path(a.geometry))
+    out = write(a.results, analysis)
     print(f"wrote {a.results}: {out['summary_rows']} predictions in summary.md")
     return 0
 

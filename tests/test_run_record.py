@@ -102,3 +102,13 @@ def test_episode_log_resume_leaves_no_tmp_file_and_appends_correctly(tmp_path):
 
     assert list(tmp_path.glob('*.tmp*')) == []
     assert [int(r['global_step']) for r in _rows(p)] == [10, 20, 25]
+
+
+def test_manifest_hparams_picks_the_shared_keys_from_the_hyperparameter_file():
+    from pathlib import Path
+    import yaml
+    from src.run_record import HYPER_PARAMS_FILE, MANIFEST_HPARAM_KEYS, manifest_hparams
+    hp = yaml.safe_load((Path(__file__).resolve().parents[1] / 'deepracer' / HYPER_PARAMS_FILE).read_text())
+    got = manifest_hparams(hp)
+    assert tuple(got) == MANIFEST_HPARAM_KEYS
+    assert got['learning_rate'] == hp['learning_rate'] and got['anneal_lr'] is hp['anneal_lr']

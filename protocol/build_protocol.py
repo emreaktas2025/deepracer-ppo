@@ -35,7 +35,7 @@ for p in (REPO, REPO / 'deepracer'):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from src.run_record import config_hash  # noqa: E402
+from src.run_record import HYPER_PARAMS_FILE, config_hash, manifest_hparams  # noqa: E402
 from testbed.gates import T5_ABSENT_GAP, T5_PRESENT_GAP, THRESHOLDS, v8_config  # noqa: E402
 from testbed.sweep import V8_CELL_EXTRAS, check_gate_inputs  # noqa: E402
 
@@ -51,7 +51,7 @@ from analysis.testbed_v8_verdicts import (  # noqa: E402
     MARGIN as TESTBED_MARGIN, T4_MIN_CRASH_RATE, T4_SLOPE_BAND,
 )
 from benchmarks.envs import ARMS, ENV_SPECS  # noqa: E402
-from benchmarks.sweep import SEEDS as BENCH_SEEDS  # noqa: E402
+from benchmarks.sweep import EVAL_EPISODES as BENCH_EVAL_EPISODES, SEEDS as BENCH_SEEDS  # noqa: E402
 
 
 def cell_hash(fields: dict) -> str:
@@ -106,6 +106,9 @@ def build(results, repo=REPO) -> dict:
 
     cells = yaml.safe_load((repo / 'pace' / 'cells.yaml').read_text(encoding='utf-8'))
     preds = yaml.safe_load((repo / 'protocol' / 'predictions.yaml').read_text(encoding='utf-8'))
+    # The PPO hyperparameters every DeepRacer manifest records, from the file
+    # and key list src/run.py itself uses (src.run_record), never retyped.
+    hparams = yaml.safe_load((repo / 'deepracer' / HYPER_PARAMS_FILE).read_text(encoding='utf-8'))
     seeds = list(range(int(power['n'])))
 
     # Testbed grid ids and hashes come from testbed/sweep.py's V8_CELL_EXTRAS
@@ -158,10 +161,16 @@ def build(results, repo=REPO) -> dict:
             arms=list(ARMS),
             seeds=list(BENCH_SEEDS),
             margin=BENCHMARK_MARGIN,
+            # What benchmarks/sweep.py's per-record provenance carries, per
+            # env in use, imported from benchmarks.envs / benchmarks.sweep.
+            budget={e: ENV_SPECS[e]['zoo']['n_timesteps'] for e in envs},
+            zoo={e: ENV_SPECS[e]['zoo'] for e in envs},
+            eval_episodes=BENCH_EVAL_EPISODES,
         ),
         'deepracer': dict(
             budget=int(cells['budget']), seeds=cells['seeds'], world=cells['world'],
             cells={c: dict(f, hash=cell_hash(f)) for c, f in cells['cells'].items()},
+            ppo=manifest_hparams(hparams),
             bin_steps=BIN,
             plateau_band=list(PLATEAU_BAND),
             plateau_max_rise=PLATEAU_MAX_RISE,

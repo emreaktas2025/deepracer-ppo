@@ -77,7 +77,7 @@ def test_refuses_blocked_or_missing_inputs(results):
 
 @pytest.mark.parametrize('name,key,value,match', [
     ('ceiling_gate_adopted.json', 'ceiling_rule', None, 'ceiling_rule'),
-    ('learnability_gate.json', 'ceiling', 0.5, 'ceiling'),
+    ('learnability_gate.json', 'ceiling', 0.5, 'dominated sighted_k1 ceiling'),
     ('learnability_gate.json', 'overrides', {'num_rays': 64}, 'overrides'),
     ('testbed_power.json', 'budget', 1_000_000, 'budget'),
     ('testbed_power.json', 'overrides_hash', '0' * 16, 'overrides_hash'),
@@ -365,6 +365,9 @@ def _write_repo_tree(root: Path, results_dir: Path) -> None:
     shutil.copy(ROOT / 'pace' / 'cells.yaml', root / 'pace' / 'cells.yaml')
     (root / 'protocol').mkdir(parents=True)
     shutil.copy(ROOT / 'protocol' / 'predictions.yaml', root / 'protocol' / 'predictions.yaml')
+    (root / 'deepracer' / 'configs').mkdir(parents=True)
+    shutil.copy(ROOT / 'deepracer' / 'configs' / 'hyper_params.yaml',
+                root / 'deepracer' / 'configs' / 'hyper_params.yaml')
     _write_results_fixture(results_dir)
 
 
@@ -392,3 +395,24 @@ def test_main_check_round_trip(tmp_path, monkeypatch):
 
     target.write_text(target.read_text(encoding='utf-8') + '\n# tampered\n', encoding='utf-8')
     assert bp.main(['--check']) == 1          # tampered file no longer matches the inputs
+
+
+def test_deepracer_ppo_hyperparameters_are_frozen_from_the_run_source(results):
+    # Fix round 1, item 2a: the PPO hyperparameters run.py records in each
+    # manifest, read through src.run_record's own key list and file path.
+    from src.run_record import HYPER_PARAMS_FILE, MANIFEST_HPARAM_KEYS, manifest_hparams
+    hp = yaml.safe_load((ROOT / 'deepracer' / HYPER_PARAMS_FILE).read_text())
+    ppo = _build(results)['deepracer']['ppo']
+    assert ppo == manifest_hparams(hp) and tuple(ppo) == MANIFEST_HPARAM_KEYS
+
+
+def test_benchmark_budget_zoo_and_eval_episodes_are_frozen_per_env(results):
+    # Fix round 1, item 2b: imported from benchmarks.envs / benchmarks.sweep.
+    from benchmarks.envs import ENV_SPECS
+    from benchmarks.sweep import EVAL_EPISODES
+    b = _build(results)['benchmarks']
+    assert set(b['budget']) == set(b['zoo']) == set(b['envs'])
+    for env in b['envs']:
+        assert b['budget'][env] == ENV_SPECS[env]['zoo']['n_timesteps']
+        assert b['zoo'][env] == ENV_SPECS[env]['zoo']
+    assert b['eval_episodes'] == EVAL_EPISODES

@@ -337,7 +337,7 @@ def test_check_gate_inputs_refuses_a_learnability_ceiling_other_than_the_dominat
         learn.pop('ceiling')
     else:
         learn['ceiling'] = ceiling
-    with pytest.raises(SystemExit, match='ceiling'):
+    with pytest.raises(SystemExit, match='dominated sighted_k1 ceiling'):
         sweep.check_gate_inputs(adopted, learn, power)
 
 

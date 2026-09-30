@@ -139,6 +139,8 @@ def hypothesis_table(v: dict, comps: dict, rng) -> dict:
 def load_runs(root) -> dict:
     runs: dict = {}
     for d in sorted(Path(root).glob('*_seed*')):
+        if not d.is_dir():             # e.g. an archive named like a run
+            continue
         cell = d.name.split('_seed')[0]
         with open(d / 'episodes.csv', newline='') as f:
             rows = list(csv.DictReader(f))

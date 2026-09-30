@@ -27,12 +27,13 @@ from torch.utils.tensorboard import SummaryWriter
 from src.agents import PPOAgent
 from src.ppo_core import PPOConfig, compute_gae, ppo_update
 from src.run_config import check_resume_compat, done_after_reset, select_reward, session_seed
-from src.run_record import EpisodeLog, check_manifest_hash, record_progress, start_session
+from src.run_record import (HYPER_PARAMS_FILE, EpisodeLog, check_manifest_hash, manifest_hparams,
+                            record_progress, start_session)
 from src.transforms import FrameStack, NUM_FRAMES, STACK_MODE
 from src.utils import device, set_seed, make_environment, lap_time
 
 DEVICE = device()
-HYPER_PARAMS_PATH: str = 'configs/hyper_params.yaml'
+HYPER_PARAMS_PATH: str = HYPER_PARAMS_FILE
 ENV_PARAMS_PATH: str = os.path.join(os.environ.get('DR_CONFIGS_DIR', 'configs'),
                                     'environment_params.yaml')
 
@@ -233,10 +234,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
 
     episode_log = None
     if run_dir is not None:
-        manifest_config = dict(cell_config, **{k: args[k] for k in (
-            'learning_rate', 'ent_coef', 'gamma', 'gae_lambda', 'clip_coef',
-            'num_steps', 'num_epochs', 'minibatch_size', 'vf_coef',
-            'max_grad_norm', 'anneal_lr')})
+        manifest_config = dict(cell_config, **manifest_hparams(args))
         # v2's 30% racing-line term reads WORLD_NAME in this process and falls
         # back to the centerline score when it is unset (C1). Recording it puts
         # it under the config hash, so a resume under a different value is
