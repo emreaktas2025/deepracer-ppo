@@ -23,6 +23,12 @@ from the raw records of the configurations evaluated so far. The CSV carries
 raw and dominated columns for every gate ceiling; the verdict file records
 the rule and both sets of ceilings.
 
+The extra phase (shuffled_k4, ordered_k3/k4 and the T5 inertia ceilings) runs
+at the adopted configuration and at every evaluated smaller-ray sibling of it
+(same sigma and spacing), so dominance covers those ceilings too. A rays-52
+adoption has no sibling. Extra-phase records are cached under `extras/` next
+to the gate records, with the same provenance check.
+
 All outputs (raw records, the CSV, and the BLOCKED/ADOPTED verdict) are
 written atomically (temp file + `os.replace`) so a crash mid-write never
 leaves a half-written file behind, and writing one verdict file removes the
@@ -54,6 +60,11 @@ OPT_SEEDS = (0, 1)
 GATE_JOBS = ('blind_k1', 'repeated_k4', 'ordered_k2', 'sighted_k1')
 EXTRA_JOBS = ('shuffled_k4', 'ordered_k3', 'ordered_k4')
 GATE_CEILINGS = GATE_JOBS + ('blind_k1_inertia0',)
+# The extra phase: extra classes at 0.96 plus the T5 inertia ceilings not
+# already among the gate ceilings (blind at 0.96 and at 0 are).
+EXTRA_PHASE_JOBS = tuple([(c, 0.96) for c in EXTRA_JOBS]
+                         + [(c, i) for i in T5_INERTIAS if i != 0.96 for c in ('blind_k1', 'ordered_k4')
+                            if (c, i) != ('blind_k1', 0.0)])
 R2_FIELDS = ('r2_blind_k1', 'r2_repeated_k4')
 CSV_FIELDS = (['config_id'] + [f'{c}_{kind}' for c in GATE_CEILINGS for kind in ('raw', 'dominated')]
               + list(R2_FIELDS) + ['G1', 'G2', 'G3', 'G4', 'G5', 'passed', 'passed_raw'])
@@ -214,6 +225,48 @@ def _evaluate_config(overrides, raw_dir, provenance, workers, n_eval, smoke) -> 
     return rec
 
 
+def extra_configs(records: list[dict]) -> list[dict]:
+    """The records the extra phase runs at: every evaluated smaller-ray
+    sibling of the adopted configuration (same sigma and spacing, fewer
+    rays), in search order, then the adopted configuration (records[-1]).
+    With the siblings' extra-class and T5 ceilings computed too, dominance
+    covers every class ceiling, not only the gate ones (round-2 ruling)."""
+    adopted = records[-1]['overrides']
+
+    def group(ov):
+        return float(ov['speed_noise_sigma']), float(ov['mean_corner_spacing'])
+    siblings = [r for r in records[:-1] if group(r['overrides']) == group(adopted)
+                and int(r['overrides']['num_rays']) < int(adopted['num_rays'])]
+    return siblings + [records[-1]]
+
+
+def _evaluate_extras(overrides, raw_dir, provenance, workers, n_eval, smoke) -> dict:
+    """The raw extra-phase record for one configuration, cached under
+    raw_dir/extras/ with the same provenance check as the gate records.
+    `ceilings` is flat: extra classes by name, T5 ceilings by `_t5_key`."""
+    cid = config_id(overrides)
+    path = raw_dir / 'extras' / f'{cid}.json'
+    prov = dict(provenance, extra_jobs=[list(j) for j in EXTRA_PHASE_JOBS])
+    if path.exists():
+        rec = json.loads(path.read_text())
+        cached_prov = rec.get('provenance')
+        if cached_prov != prov:
+            diff = _provenance_diff(cached_prov or {}, prov)
+            raise SystemExit(
+                f"Cached extra-phase file '{path}' has provenance that does not match this run "
+                f"(differing keys: {diff}); refusing to reuse or overwrite it. Delete it "
+                f"manually if this cache entry is no longer needed."
+            )
+        return rec
+    best, r2, raw, _ = _ceilings(overrides, list(EXTRA_PHASE_JOBS), workers, n_eval, smoke)
+    ceilings = {(c if i == 0.96 else _t5_key(i, c)): best[(c, i)] for c, i in EXTRA_PHASE_JOBS}
+    rec = dict(config_id=cid, overrides=overrides, ceilings=ceilings,
+               r2={c: r2[(c, 0.96)] for c in EXTRA_JOBS}, raw=raw, provenance=prov)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_json_atomic(path, rec)
+    return rec
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--workers', type=int, default=5)
@@ -248,16 +301,16 @@ def main(argv=None) -> int:
 
     rec = records[-1]
     overrides = rec['overrides']
-    extra = [(c, 0.96) for c in EXTRA_JOBS] + [(c, i) for i in T5_INERTIAS if i != 0.96
-                                              for c in ('blind_k1', 'ordered_k4')]
-    extra = [j for j in extra if j != ('blind_k1', 0.0)]
-    best, r2, raw, _ = _ceilings(overrides, extra, a.workers, n_eval, a.smoke)
-    # Every class ceiling of the adopted configuration, raw, in one flat dict,
-    # so the extra-phase and T5 ceilings are dominated by the same rule.
-    full_raw = dict(rec['ceilings'], **{c: best[(c, 0.96)] for c in EXTRA_JOBS},
-                    **{_t5_key(i, c): best[(c, i)] for c, i in extra if i != 0.96})
-    full_dom = dominated_ceilings([(r['overrides'], r['ceilings']) for r in records[:-1]]
-                                  + [(overrides, full_raw)])[-1]
+    extras = {r['config_id']: _evaluate_extras(r['overrides'], raw_dir, provenance, a.workers,
+                                               n_eval, a.smoke)
+              for r in extra_configs(records)}
+    # Every class ceiling, raw, in one flat dict per configuration (gate
+    # ceilings for all, extra-phase ceilings where computed), so the extra and
+    # T5 ceilings are dominated by the same rule as the gate ones.
+    flat = [dict(r['ceilings'], **extras.get(r['config_id'], {}).get('ceilings', {}))
+            for r in records]
+    full_raw = flat[-1]
+    full_dom = dominated_ceilings([(r['overrides'], f) for r, f in zip(records, flat)])[-1]
     keep = list(rec['ceilings']) + list(EXTRA_JOBS)
     ceilings = {k: full_dom[k] for k in keep}
     raw_ceilings = {k: full_raw[k] for k in keep}
@@ -270,7 +323,8 @@ def main(argv=None) -> int:
                                        r['overrides']['mean_corner_spacing']) == group
                                    and r['overrides']['num_rays'] <= overrides['num_rays']],
                    ceilings=ceilings, raw_ceilings=raw_ceilings,
-                   r2=dict(rec['r2'], **{k[0]: v for k, v in r2.items() if k[1] == 0.96}),
+                   extras_dominated_over=list(extras),
+                   r2=dict(rec['r2'], **extras[rec['config_id']]['r2']),
                    t5_ceilings={str(i): v for i, v in t5.items()},
                    raw_t5_ceilings={str(i): v for i, v in raw_t5.items()},
                    t5_predictions={str(i): v for i, v in t5_predictions(t5).items()},
@@ -278,7 +332,9 @@ def main(argv=None) -> int:
                    reference_check_ok=reference_check_ok,
                    reference_check_by_inertia=reference_check_by_inertia,
                    gate_row=rows[-1],
-                   raw_extra=raw)
+                   raw_extra=extras[rec['config_id']]['raw'],
+                   raw_extra_siblings={cid: e['raw'] for cid, e in extras.items()
+                                       if cid != rec['config_id']})
     _write_outcome(out, 'adopted', adopted)
     print(f"ADOPTED {rows[-1]['config_id']}; max class/reference = {adopted['max_class_over_reference']:.3f}")
     return 0

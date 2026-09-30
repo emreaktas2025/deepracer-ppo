@@ -229,3 +229,116 @@ def test_evaluate_search_rows_applies_gates_to_dominated_values_only():
     rows = ceiling_search.search_rows([ra, rb])
     assert rows[1]['G1'] is False and rows[1]['passed_raw'] is True
     assert rows[1]['r2_blind_k1'] == 0.07                    # R^2 is never dominated
+
+
+# ---------------------------------------------------------------------------
+# Round 2 (controller ruling on concern 1): the extra classes and T5 inertia
+# ceilings are also computed at the adopted configuration's evaluated
+# smaller-ray sibling, so dominance covers every class ceiling.
+
+A52 = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=52)
+B64 = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=64)
+
+
+def test_extra_phase_schedules_the_evaluated_smaller_ray_sibling():
+    from testbed import ceiling_search
+    other = dict(speed_noise_sigma=0.01, mean_corner_spacing=40.0, num_rays=52)
+    recs = [_gate_rec(ceiling_search, ov)[1] for ov in (other, A52, B64)]
+    assert [r['config_id'] for r in ceiling_search.extra_configs(recs)] == \
+        [config_id(A52), config_id(B64)]
+
+
+def test_extra_phase_for_a_rays52_adoption_is_that_config_only():
+    from testbed import ceiling_search
+    c = dict(speed_noise_sigma=0.04, mean_corner_spacing=80.0, num_rays=52)
+    recs = [_gate_rec(ceiling_search, ov)[1] for ov in (A52, B64, c)]
+    assert [r['config_id'] for r in ceiling_search.extra_configs(recs)] == [config_id(c)]
+
+
+def test_extra_phase_jobs_cover_extra_classes_and_t5_inertias():
+    from testbed import ceiling_search
+    assert set(ceiling_search.EXTRA_PHASE_JOBS) == {
+        ('shuffled_k4', 0.96), ('ordered_k3', 0.96), ('ordered_k4', 0.96),
+        ('blind_k1', 0.75), ('ordered_k4', 0.75), ('ordered_k4', 0.0)}
+
+
+def _sibling_search(tmp_path, monkeypatch, calls):
+    """Grid [A52, B64]: A52 fails G3 only; B64 passes on dominated values.
+    The extra phase then runs at A52 (sibling) and B64 (adopted)."""
+    from testbed import ceiling_search
+    monkeypatch.setattr(ceiling_search, 'SEARCH_GRID', [A52, B64])
+    raw = tmp_path / 'raw'; raw.mkdir(exist_ok=True)
+    for ov, kw in ((A52, dict(blind_k1=0.74, repeated_k4=0.745, sighted_k1=0.85)),
+                   (B64, dict(blind_k1=0.70, repeated_k4=0.705, sighted_k1=0.95))):
+        cid, rec = _gate_rec(ceiling_search, ov, **kw)
+        (raw / f'{cid}.json').write_text(json.dumps(rec))
+    extras = {
+        config_id(A52): {('shuffled_k4', 0.96): 0.90, ('ordered_k3', 0.96): 0.93,
+                         ('ordered_k4', 0.96): 0.95, ('blind_k1', 0.75): 0.80,
+                         ('ordered_k4', 0.75): 0.86, ('ordered_k4', 0.0): 0.99},
+        config_id(B64): {('shuffled_k4', 0.96): 0.91, ('ordered_k3', 0.96): 0.92,
+                         ('ordered_k4', 0.96): 0.93, ('blind_k1', 0.75): 0.70,
+                         ('ordered_k4', 0.75): 0.82, ('ordered_k4', 0.0): 0.98},
+    }
+
+    def fake(overrides, jobs, workers, n_eval, smoke):
+        cid = config_id(overrides)
+        calls.append((cid, sorted(jobs)))
+        best = {j: extras[cid][j] for j in jobs}
+        return best, {j: 0.2 for j in jobs}, [dict(cls=j[0], inertia=j[1]) for j in jobs], \
+            {j[1]: 300.0 for j in jobs}
+    monkeypatch.setattr(ceiling_search, '_ceilings', fake)
+    return ceiling_search.main(['--out', str(tmp_path), '--workers', '1'])
+
+
+def test_sibling_extras_are_computed_and_dominate_every_class_ceiling(tmp_path, monkeypatch):
+    from testbed import ceiling_search
+    calls = []
+    assert _sibling_search(tmp_path, monkeypatch, calls) == 0
+    jobs = sorted(ceiling_search.EXTRA_PHASE_JOBS)
+    assert calls == [(config_id(A52), jobs), (config_id(B64), jobs)]
+    adopted = json.loads((tmp_path / 'ceiling_gate_adopted.json').read_text())
+    assert adopted['overrides'] == B64
+    assert adopted['raw_ceilings']['ordered_k4'] == 0.93
+    assert adopted['ceilings']['ordered_k4'] == 0.95           # from the rays-52 sibling
+    assert adopted['ceilings']['shuffled_k4'] == 0.91          # adopted's own is larger
+    assert adopted['ceilings']['ordered_k3'] == 0.93
+    assert adopted['t5_ceilings']['0.0'] == dict(blind_k1=0.97, ordered_k4=0.99)
+    assert set(adopted['extras_dominated_over']) == {config_id(A52), config_id(B64)}
+
+
+def test_t5_gap_uses_dominated_values_on_both_sides(tmp_path, monkeypatch):
+    # Inertia 0.75: raw gap 0.82-0.70 = 0.12 (present); dominated blind only
+    # 0.82-0.80 = 0.02 (absent); dominated ordered only 0.86-0.70 = 0.16
+    # (present); both dominated 0.86-0.80 = 0.06 (descriptive).
+    calls = []
+    _sibling_search(tmp_path, monkeypatch, calls)
+    adopted = json.loads((tmp_path / 'ceiling_gate_adopted.json').read_text())
+    assert adopted['raw_t5_ceilings']['0.75'] == dict(blind_k1=0.70, ordered_k4=0.82)
+    assert adopted['t5_ceilings']['0.75'] == dict(blind_k1=0.80, ordered_k4=0.86)
+    assert adopted['t5_predictions']['0.75'] == 'descriptive'
+    # Inertia 0.96: dominated blind 0.74 (sibling), dominated ordered_k4 0.95 (sibling).
+    assert adopted['t5_ceilings']['0.96'] == dict(blind_k1=0.74, ordered_k4=0.95)
+    assert adopted['reference_check_by_inertia']['0.75'] == 0.86
+
+
+def test_extra_phase_results_are_cached_and_reused(tmp_path, monkeypatch):
+    calls = []
+    _sibling_search(tmp_path, monkeypatch, calls)
+    first = (tmp_path / 'ceiling_gate_adopted.json').read_text()
+    assert sorted(p.name for p in (tmp_path / 'raw' / 'extras').iterdir()) == \
+        sorted([f'{config_id(A52)}.json', f'{config_id(B64)}.json'])
+    calls.clear()
+    _sibling_search(tmp_path, monkeypatch, calls)
+    assert calls == []
+    assert (tmp_path / 'ceiling_gate_adopted.json').read_text() == first
+
+
+def test_extra_phase_cache_with_foreign_provenance_is_refused(tmp_path, monkeypatch):
+    calls = []
+    _sibling_search(tmp_path, monkeypatch, calls)
+    path = tmp_path / 'raw' / 'extras' / f'{config_id(A52)}.json'
+    rec = json.loads(path.read_text()); rec['provenance']['n_eval'] = 7
+    path.write_text(json.dumps(rec))
+    with pytest.raises(SystemExit, match='provenance'):
+        _sibling_search(tmp_path, monkeypatch, calls)
