@@ -2,9 +2,16 @@
 Assemble protocol/protocol.yaml from committed inputs (Revision 8 spec §3, §0.6).
 It refuses to build when any input is missing, when the ceiling search
 verdict is 'blocked' (results/ceiling_gate_blocked.json exists), when the
-learnability gate did not pass, or when every benchmark environment was
+learnability gate did not pass, when the benchmark gate does not cover
+exactly the declared environments, or when every benchmark environment was
 dropped. `--check` verifies that the committed file is exactly what the
 inputs produce.
+
+Every threshold this file records is imported from the analysis/testbed
+module that actually applies it during confirmation, never retyped here --
+that is what makes protocol.yaml a faithful record of what the confirmatory
+analysis does, rather than a second, driftable copy of it (Plan 4 Task 8 fix
+round 1).
 
 The real protocol/protocol.yaml is built and committed in Plan 4 Task 10,
 not here -- this module only assembles the dict/text; it never runs against
@@ -28,11 +35,38 @@ for p in (REPO, REPO / 'deepracer'):
         sys.path.insert(0, str(p))
 
 from src.run_record import config_hash  # noqa: E402
-from testbed.gates import THRESHOLDS, v8_config  # noqa: E402
+from testbed.gates import T5_ABSENT_GAP, T5_PRESENT_GAP, THRESHOLDS, v8_config  # noqa: E402
 from testbed.sweep import V8_CELL_EXTRAS  # noqa: E402
+
+from analysis import stats  # noqa: E402
+from analysis.benchmark_verdicts import MARGIN as BENCHMARK_MARGIN  # noqa: E402
+from analysis.deepracer_verdicts import (  # noqa: E402
+    BIN, C_REPRODUCE_MIN, CELL_ESCAPE_MIN, ENDPOINT_FRACTION, EQ_MARGIN_STEPS,
+    ESCAPE_PRIMARY_MEAN, ESCAPE_SECONDARY_RISE, FAMILY, MIN_FINAL_STEP,
+    PLATEAU_BAND, PLATEAU_MAX_RISE, REQUIRED_SEEDS,
+)
+from analysis.geometry_prediction import GEOMETRY_TOLERANCE  # noqa: E402
+from analysis.testbed_v8_verdicts import (  # noqa: E402
+    MARGIN as TESTBED_MARGIN, T4_MIN_CRASH_RATE, T4_SLOPE_BAND,
+)
+from benchmarks.envs import ARMS, ENV_SPECS  # noqa: E402
+from benchmarks.sweep import SEEDS as BENCH_SEEDS  # noqa: E402
 
 
 def cell_hash(fields: dict) -> str:
+    """
+    The protocol's DeepRacer cell identity: `src.run_record.config_hash` over
+    only the 4 `pace/cells.yaml` fields (`reward`, `stack_mode`, `num_frames`,
+    `fix_dones`). This is deliberately narrower than a real run's manifest
+    `config_hash`, which additionally covers the PPO hyperparameters
+    (`learning_rate`, `ent_coef`, `gamma`, `gae_lambda`, `clip_coef`,
+    `num_steps`, `num_epochs`, `minibatch_size`, `vf_coef`, `max_grad_norm`,
+    `anneal_lr`) and `racing_line_world` (`deepracer/src/run.py`'s
+    `manifest_config`). A protocol cell hash and a run manifest's
+    `config_hash` are therefore never expected to be equal, even for runs of
+    that same cell -- they hash different dictionaries through the same
+    function.
+    """
     return config_hash(fields)
 
 
@@ -40,7 +74,7 @@ def _load(results: Path, name: str) -> dict:
     p = results / name
     if not p.exists():
         raise SystemExit(f'protocol build refused: {p} is missing')
-    return json.loads(p.read_text())
+    return json.loads(p.read_text(encoding='utf-8'))
 
 
 def build(results, repo=REPO) -> dict:
@@ -55,13 +89,17 @@ def build(results, repo=REPO) -> dict:
         raise SystemExit('protocol build refused: learnability gate did not pass')
     power = _load(results, 'testbed_power.json')
     bench = _load(results, 'benchmark_gate.json')
+    if set(bench) != set(ENV_SPECS):
+        raise SystemExit(
+            'protocol build refused: benchmark_gate.json does not cover exactly '
+            f'{sorted(ENV_SPECS)} (found {sorted(bench)})')
     envs = {e: v['variant_used'] for e, v in bench.items() if not v.get('dropped')}
     if not envs:
         raise SystemExit('protocol build refused: every benchmark environment was dropped')
     dr_power = _load(results, 'deepracer_power.json')
 
-    cells = yaml.safe_load((repo / 'pace' / 'cells.yaml').read_text())
-    preds = yaml.safe_load((repo / 'protocol' / 'predictions.yaml').read_text())
+    cells = yaml.safe_load((repo / 'pace' / 'cells.yaml').read_text(encoding='utf-8'))
+    preds = yaml.safe_load((repo / 'protocol' / 'predictions.yaml').read_text(encoding='utf-8'))
     seeds = list(range(int(power['n'])))
 
     # Testbed grid ids and hashes come from testbed/sweep.py's V8_CELL_EXTRAS
@@ -82,9 +120,6 @@ def build(results, repo=REPO) -> dict:
         for experiment, cell_extras in V8_CELL_EXTRAS.items()
     }
 
-    from benchmarks.envs import ARMS
-    from benchmarks.sweep import SEEDS as BENCH_SEEDS
-
     return {
         'testbed': dict(
             overrides=adopted['overrides'],
@@ -92,8 +127,20 @@ def build(results, repo=REPO) -> dict:
             budget=int(learn['budget']),
             seeds=seeds,
             grids=grids,
-            margin=0.05,
-            thresholds=THRESHOLDS,
+            margin=TESTBED_MARGIN,
+            # G1-G5: the instrument-validity thresholds already applied by the
+            # ceiling gate that adopted `overrides` above. Kept as provenance,
+            # not re-applied here.
+            ceiling_gate_thresholds=THRESHOLDS,
+            # The thresholds the T2-T5 confirmatory verdicts (analysis/
+            # testbed_v8_verdicts.py) actually apply at analysis time.
+            analysis_thresholds=dict(
+                margin=TESTBED_MARGIN,
+                t4_slope_band=list(T4_SLOPE_BAND),
+                t4_min_crash_rate=T4_MIN_CRASH_RATE,
+                t5_present_gap=T5_PRESENT_GAP,
+                t5_absent_gap=T5_ABSENT_GAP,
+            ),
             t5_predictions=adopted.get('t5_predictions'),
             t3_baseline='T2v8/k1',
             reference_check_ok=adopted.get('reference_check_ok'),
@@ -104,20 +151,31 @@ def build(results, repo=REPO) -> dict:
             envs=envs,
             arms=list(ARMS),
             seeds=list(BENCH_SEEDS),
-            margin=0.05,
+            margin=BENCHMARK_MARGIN,
         ),
         'deepracer': dict(
             budget=int(cells['budget']), seeds=cells['seeds'], world=cells['world'],
             cells={c: dict(f, hash=cell_hash(f)) for c, f in cells['cells'].items()},
-            bin_steps=30_000, plateau_band=[28, 42], escape_primary_mean=50,
-            escape_secondary_rise=15, cell_escape_min=3, c_reproduce_min=4,
-            family=['A', 'D', 'E', 'B', 'F'], d_equiv_a_margin_steps=10.0,
-            geometry_procedure='analysis/geometry_prediction.py', geometry_tolerance=0.20,
+            bin_steps=BIN,
+            plateau_band=list(PLATEAU_BAND),
+            plateau_max_rise=PLATEAU_MAX_RISE,
+            escape_primary_mean=ESCAPE_PRIMARY_MEAN,
+            escape_secondary_rise=ESCAPE_SECONDARY_RISE,
+            cell_escape_min=CELL_ESCAPE_MIN,
+            c_reproduce_min=C_REPRODUCE_MIN,
+            endpoint_fraction=ENDPOINT_FRACTION,
+            min_final_step=MIN_FINAL_STEP,
+            required_seeds=REQUIRED_SEEDS,
+            family=list(FAMILY),
+            d_equiv_a_margin_steps=EQ_MARGIN_STEPS,
+            geometry_procedure='analysis/geometry_prediction.py',
+            geometry_tolerance=GEOMETRY_TOLERANCE,
             power=dr_power,
             significance=dict(method='Holm over one-sided bootstrap p-values',
                                family_alpha=0.05, mde_ci=0.98),
         ),
-        'statistics': dict(n_boot=10_000, ci=0.95, rng_seed=0, equivalence='CI inside ±margin',
+        'statistics': dict(n_boot=stats.N_BOOT, ci=stats.CI, rng_seed=stats.RNG_SEED,
+                           equivalence='CI inside ±margin',
                            superiority='CI lower bound > 0', multiplicity='Holm within declared families'),
         'predictions': preds,
     }
@@ -127,13 +185,13 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--check', action='store_true')
     a = p.parse_args(argv)
-    text = yaml.safe_dump(build(REPO / 'results'), sort_keys=True, allow_unicode=True)
+    text = yaml.safe_dump(build(REPO / 'results', REPO), sort_keys=True, allow_unicode=True)
     target = REPO / 'protocol' / 'protocol.yaml'
     if a.check:
-        ok = target.exists() and target.read_text() == text
+        ok = target.exists() and target.read_text(encoding='utf-8') == text
         print('protocol.yaml matches its inputs' if ok else 'protocol.yaml DIFFERS from its inputs')
         return 0 if ok else 1
-    target.write_text(text)
+    target.write_text(text, encoding='utf-8')
     print(f'wrote {target}')
     return 0
 

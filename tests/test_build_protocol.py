@@ -4,7 +4,9 @@ spec §3, §0.6). The real `protocol/protocol.yaml` is built in Task 10, not
 here -- these tests only ever call `build()` against a tmp `results` fixture,
 never the real `results/` tree, and never invoke the CLI against real inputs.
 """
+import dataclasses
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -13,18 +15,29 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture
-def results(tmp_path):
-    (tmp_path / 'ceiling_gate_adopted.json').write_text(json.dumps(
+def _write_results_fixture(dst: Path) -> None:
+    """The standard set of committed gate inputs `build()` consumes. Factored
+    out so both the `results` fixture and the main()/--check round-trip test
+    (which needs its own tmp results dir alongside a tmp repo tree) write the
+    identical content."""
+    (dst / 'ceiling_gate_adopted.json').write_text(json.dumps(
         {'overrides': {'speed_noise_sigma': 0.04, 'mean_corner_spacing': 40.0, 'num_rays': 52},
-         't5_predictions': {'0.0': 'absent', '0.75': 'descriptive', '0.96': 'present'}}))
-    (tmp_path / 'learnability_gate.json').write_text(json.dumps({'passed': True, 'budget': 2_000_000}))
-    (tmp_path / 'testbed_power.json').write_text(json.dumps({'n': 12}))
-    (tmp_path / 'benchmark_gate.json').write_text(json.dumps({
+         't5_predictions': {'0.0': 'absent', '0.75': 'descriptive', '0.96': 'present'}}),
+        encoding='utf-8')
+    (dst / 'learnability_gate.json').write_text(
+        json.dumps({'passed': True, 'budget': 2_000_000}), encoding='utf-8')
+    (dst / 'testbed_power.json').write_text(json.dumps({'n': 12}), encoding='utf-8')
+    (dst / 'benchmark_gate.json').write_text(json.dumps({
         'CartPole-v1': {'passed': True, 'dropped': False, 'variant_used': 'zoo'},
         'Acrobot-v1': {'passed': True, 'dropped': False, 'variant_used': 'zoo'},
-        'LunarLander-v3': {'passed': False, 'dropped': True, 'variant_used': None}}))
-    (tmp_path / 'deepracer_power.json').write_text(json.dumps({'mde_steps': {'x1': 1.0}}))
+        'LunarLander-v3': {'passed': False, 'dropped': True, 'variant_used': None}}),
+        encoding='utf-8')
+    (dst / 'deepracer_power.json').write_text(json.dumps({'mde_steps': {'x1': 1.0}}), encoding='utf-8')
+
+
+@pytest.fixture
+def results(tmp_path):
+    _write_results_fixture(tmp_path)
     return tmp_path
 
 
@@ -70,6 +83,25 @@ def test_refuses_when_every_benchmark_env_is_dropped(results):
         _build(results)
 
 
+def test_refuses_when_benchmark_gate_does_not_cover_every_declared_env(results):
+    # Minor fix 4: results/benchmark_gate.json now carries all three envs in
+    # the real repo, so a gate file missing one (or carrying a stray extra
+    # key) is a data problem the builder should refuse rather than silently
+    # treat the missing env as though it had never existed.
+    bench = json.loads((results / 'benchmark_gate.json').read_text())
+    del bench['LunarLander-v3']
+    (results / 'benchmark_gate.json').write_text(json.dumps(bench))
+    with pytest.raises(SystemExit):
+        _build(results)
+
+    bench = json.loads((results / 'benchmark_gate.json').read_text())
+    bench['LunarLander-v3'] = {'passed': False, 'dropped': True, 'variant_used': None}
+    bench['SomeOtherEnv-v1'] = {'passed': True, 'dropped': False, 'variant_used': 'zoo'}
+    (results / 'benchmark_gate.json').write_text(json.dumps(bench))
+    with pytest.raises(SystemExit):
+        _build(results)
+
+
 def test_cell_hash_matches_the_run_record_convention():
     import protocol.build_protocol as bp
     from src.run_record import config_hash
@@ -80,9 +112,12 @@ def test_cell_hash_matches_the_run_record_convention():
 def test_testbed_grids_come_from_sweep_v8_cell_extras(results):
     # Controller ruling 1: grid ids and hashes come from testbed/sweep.py's
     # V8_CELL_EXTRAS, not a hardcoded copy in the builder or its tests.
+    from src.run_record import config_hash
+    from testbed.gates import v8_config
     from testbed.sweep import V8_CELL_EXTRAS
 
     a = _build(results)
+    overrides = json.loads((results / 'ceiling_gate_adopted.json').read_text())['overrides']
     grids = a['testbed']['grids']
     assert set(grids) == {'T2v8', 'T3v8', 'T4v8', 'T5v8'}
     for experiment, cells in grids.items():
@@ -90,6 +125,13 @@ def test_testbed_grids_come_from_sweep_v8_cell_extras(results):
         for cell_id, entry in cells.items():
             assert entry['extra'] == V8_CELL_EXTRAS[experiment][cell_id]
             assert len(entry['hash']) == 16
+        # Fix round 1, item 1: the hash formula itself, for one cell, plus
+        # distinctness within the experiment (a copy/paste bug that hashed
+        # the same config for every cell would slip past a length-only check).
+        one_cell, one_extra = next(iter(V8_CELL_EXTRAS[experiment].items()))
+        expected = config_hash(dataclasses.asdict(v8_config(**overrides, **one_extra)))
+        assert cells[one_cell]['hash'] == expected
+        assert len({entry['hash'] for entry in cells.values()}) == len(cells)
     assert len(a['testbed']['overrides_hash']) == 16
 
 
@@ -141,6 +183,69 @@ def test_deepracer_section_has_significance_dict(results):
     assert a['deepracer']['power'] == {'mde_steps': {'x1': 1.0}}
 
 
+def test_testbed_thresholds_are_split_and_imported(results):
+    # Fix round 1, item 3: 'thresholds' is split into ceiling_gate_thresholds
+    # (G1-G5, provenance of what the ceiling gate already applied) and
+    # analysis_thresholds (what the T2-T5 confirmatory verdicts apply), both
+    # imported from the modules that own them, not retyped.
+    from testbed.gates import T5_ABSENT_GAP, T5_PRESENT_GAP, THRESHOLDS
+    from analysis.testbed_v8_verdicts import MARGIN, T4_MIN_CRASH_RATE, T4_SLOPE_BAND
+
+    a = _build(results)
+    t = a['testbed']
+    assert 'thresholds' not in t
+    assert t['ceiling_gate_thresholds'] == THRESHOLDS
+    assert t['analysis_thresholds'] == dict(
+        margin=MARGIN, t4_slope_band=list(T4_SLOPE_BAND), t4_min_crash_rate=T4_MIN_CRASH_RATE,
+        t5_present_gap=T5_PRESENT_GAP, t5_absent_gap=T5_ABSENT_GAP)
+    assert t['margin'] == MARGIN
+
+
+def test_deepracer_section_has_every_analysis_constant_imported(results):
+    # Fix round 1, item 2: the deepracer section must carry every literal
+    # analysis/deepracer_verdicts.py applies, sourced from that module's own
+    # constants, including the fields the original builder omitted
+    # (plateau_max_rise, endpoint_fraction, min_final_step, required_seeds).
+    from analysis.deepracer_verdicts import (
+        BIN, C_REPRODUCE_MIN, CELL_ESCAPE_MIN, ENDPOINT_FRACTION, EQ_MARGIN_STEPS,
+        ESCAPE_PRIMARY_MEAN, ESCAPE_SECONDARY_RISE, FAMILY, MIN_FINAL_STEP,
+        PLATEAU_BAND, PLATEAU_MAX_RISE, REQUIRED_SEEDS,
+    )
+    from analysis.geometry_prediction import GEOMETRY_TOLERANCE
+
+    a = _build(results)
+    d = a['deepracer']
+    assert d['bin_steps'] == BIN
+    assert d['plateau_band'] == list(PLATEAU_BAND)
+    assert d['plateau_max_rise'] == PLATEAU_MAX_RISE
+    assert d['escape_primary_mean'] == ESCAPE_PRIMARY_MEAN
+    assert d['escape_secondary_rise'] == ESCAPE_SECONDARY_RISE
+    assert d['cell_escape_min'] == CELL_ESCAPE_MIN
+    assert d['c_reproduce_min'] == C_REPRODUCE_MIN
+    assert d['endpoint_fraction'] == ENDPOINT_FRACTION
+    assert d['min_final_step'] == MIN_FINAL_STEP
+    assert d['required_seeds'] == REQUIRED_SEEDS
+    assert d['family'] == list(FAMILY)
+    assert d['d_equiv_a_margin_steps'] == EQ_MARGIN_STEPS
+    assert d['geometry_tolerance'] == GEOMETRY_TOLERANCE
+
+
+def test_statistics_section_is_imported_from_analysis_stats(results):
+    from analysis import stats
+
+    a = _build(results)
+    assert a['statistics']['n_boot'] == stats.N_BOOT
+    assert a['statistics']['ci'] == stats.CI
+    assert a['statistics']['rng_seed'] == stats.RNG_SEED
+
+
+def test_benchmarks_margin_is_imported_from_benchmark_verdicts(results):
+    from analysis.benchmark_verdicts import MARGIN
+
+    a = _build(results)
+    assert a['benchmarks']['margin'] == MARGIN
+
+
 def test_predictions_yaml_has_verbatim_keys_and_operationalised():
     # Controller ruling 2.
     preds = yaml.safe_load((ROOT / 'protocol' / 'predictions.yaml').read_text())
@@ -182,8 +287,68 @@ def test_deviations_yaml_is_an_empty_list():
     assert yaml.safe_load((ROOT / 'protocol' / 'deviations.yaml').read_text()) == []
 
 
-def test_build_is_deterministic_across_key_order(results):
+def _reorder(obj):
+    """Recursively reverse every dict's key order, leaving values equal."""
+    if isinstance(obj, dict):
+        return {k: _reorder(obj[k]) for k in reversed(list(obj))}
+    if isinstance(obj, list):
+        return [_reorder(v) for v in obj]
+    return obj
+
+
+def test_build_is_deterministic_regardless_of_input_json_key_order(results, tmp_path):
+    # Fix round 1, item 7: really shuffle the physical key order in the input
+    # JSON files (not just call build() twice on the same fixture) and check
+    # the resulting protocol content -- and its sorted-keys YAML text -- come
+    # out identical either way.
     a = _build(results)
-    text1 = yaml.safe_dump(a, sort_keys=True, allow_unicode=True)
-    text2 = yaml.safe_dump(_build(results), sort_keys=True, allow_unicode=True)
-    assert text1 == text2
+
+    shuffled = tmp_path / 'shuffled_results'
+    shuffled.mkdir()
+    for name in ('ceiling_gate_adopted.json', 'learnability_gate.json', 'testbed_power.json',
+                 'benchmark_gate.json', 'deepracer_power.json'):
+        obj = json.loads((results / name).read_text())
+        (shuffled / name).write_text(json.dumps(_reorder(obj)), encoding='utf-8')
+
+    b = _build(shuffled)
+    assert a == b
+    text_a = yaml.safe_dump(a, sort_keys=True, allow_unicode=True)
+    text_b = yaml.safe_dump(b, sort_keys=True, allow_unicode=True)
+    assert text_a == text_b
+
+
+def _write_repo_tree(root: Path, results_dir: Path) -> None:
+    """A minimal repo tree main()/--check can run against: the real
+    pace/cells.yaml and protocol/predictions.yaml (read-only copies, never
+    the real results/), plus a fixture results/ dir."""
+    (root / 'pace').mkdir(parents=True)
+    shutil.copy(ROOT / 'pace' / 'cells.yaml', root / 'pace' / 'cells.yaml')
+    (root / 'protocol').mkdir(parents=True)
+    shutil.copy(ROOT / 'protocol' / 'predictions.yaml', root / 'protocol' / 'predictions.yaml')
+    _write_results_fixture(results_dir)
+
+
+def test_main_check_round_trip(tmp_path, monkeypatch):
+    # Minor fix 6: main()/--check against a tmp tree only -- never the real
+    # repo's protocol/protocol.yaml or results/. bp.REPO is monkeypatched so
+    # every path main() touches (results/, pace/cells.yaml,
+    # protocol/predictions.yaml, and the protocol.yaml it writes/checks)
+    # resolves under tmp_path.
+    import protocol.build_protocol as bp
+
+    repo = tmp_path / 'repo'
+    results_dir = repo / 'results'
+    results_dir.mkdir(parents=True)
+    _write_repo_tree(repo, results_dir)
+    monkeypatch.setattr(bp, 'REPO', repo)
+
+    target = repo / 'protocol' / 'protocol.yaml'
+    assert not target.exists()
+    assert bp.main(['--check']) == 1          # nothing written yet -> differs
+
+    assert bp.main([]) == 0                   # writes protocol.yaml
+    assert target.exists()
+    assert bp.main(['--check']) == 0          # matches what was just written
+
+    target.write_text(target.read_text(encoding='utf-8') + '\n# tampered\n', encoding='utf-8')
+    assert bp.main(['--check']) == 1          # tampered file no longer matches the inputs

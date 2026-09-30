@@ -13,6 +13,8 @@ import numpy as np
 from analysis import stats
 
 MARGIN = 0.05
+T4_SLOPE_BAND = (0.8, 1.2)        # t4: prediction holds iff the crash-position slope falls in this band
+T4_MIN_CRASH_RATE = 0.05          # t4: not testable if any arm's blind crash rate falls below this
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -48,7 +50,7 @@ def t3(records, rng, k1_records=None) -> dict:
 def t4(records, rng) -> dict:
     arm_means = {cell: float(np.mean([r['crash_rate_final_window'] for r in recs]))
                  for cell, recs in records.items()}
-    if min(arm_means.values()) < 0.05:
+    if min(arm_means.values()) < T4_MIN_CRASH_RATE:
         return dict(status='not testable', min_arm_crash_rate=min(arm_means.values()))
     xs, ys = [], []
     for cell, recs in records.items():
@@ -65,7 +67,7 @@ def t4(records, rng) -> dict:
             boots.append(np.polyfit(xs[i], ys[i], 1)[0])
     lo, hi = np.quantile(boots, [0.025, 0.975])
     return dict(status='tested', slope=slope, lo=float(lo), hi=float(hi),
-                prediction_holds=bool(0.8 <= slope <= 1.2))
+                prediction_holds=bool(T4_SLOPE_BAND[0] <= slope <= T4_SLOPE_BAND[1]))
 
 
 def t5(records, t5_predictions: dict, rng) -> dict:

@@ -25,6 +25,13 @@ FAMILY = ('A', 'D', 'E', 'B', 'F')     # each vs C, Holm-corrected
 EQ_MARGIN_STEPS = 10.0
 MIN_FINAL_STEP = 690_000               # spec §6: no early stopping
 REQUIRED_SEEDS = 5
+PLATEAU_BAND = (28, 42)                # seed_criteria: every bin mean must fall in this band
+PLATEAU_MAX_RISE = 5                   # seed_criteria: plateau also needs last - first < this
+ESCAPE_PRIMARY_MEAN = 50               # seed_criteria: two consecutive bins with mean > this
+ESCAPE_SECONDARY_RISE = 15             # seed_criteria: last - first > this
+CELL_ESCAPE_MIN = 3                    # cell_verdicts: a cell escapes if >= this many of 5 seeds escape
+C_REPRODUCE_MIN = 4                    # cell_verdicts: C reproduces if >= this many of 5 seeds plateau
+ENDPOINT_FRACTION = 0.1                # endpoint: mean over the final this-fraction of steps
 
 
 def bin_means(end_steps, lengths, budget: int = BUDGET) -> list[float]:
@@ -42,14 +49,15 @@ def seed_criteria(end_steps, lengths, budget: int = BUDGET) -> dict:
     # and -- crucially -- cannot bridge two otherwise-nonadjacent bins into a false
     # "two consecutive bins" escape_primary reading.
     b = bin_means(end_steps, lengths, budget)
-    plateau = bool(b) and all(28 <= x <= 42 for x in b) and (b[-1] - b[0] < 5)
-    primary = any(b[i] > 50 and b[i + 1] > 50 for i in range(len(b) - 1))
-    secondary = bool(b) and (b[-1] - b[0] > 15)
+    plateau = (bool(b) and all(PLATEAU_BAND[0] <= x <= PLATEAU_BAND[1] for x in b)
+               and (b[-1] - b[0] < PLATEAU_MAX_RISE))
+    primary = any(b[i] > ESCAPE_PRIMARY_MEAN and b[i + 1] > ESCAPE_PRIMARY_MEAN for i in range(len(b) - 1))
+    secondary = bool(b) and (b[-1] - b[0] > ESCAPE_SECONDARY_RISE)
     return dict(plateau=plateau, escape_primary=primary, escape_secondary=secondary,
                 escaped=primary or secondary)
 
 
-def endpoint(end_steps, lengths, budget: int = BUDGET, fraction: float = 0.1) -> float:
+def endpoint(end_steps, lengths, budget: int = BUDGET, fraction: float = ENDPOINT_FRACTION) -> float:
     end_steps, lengths = np.asarray(end_steps), np.asarray(lengths, float)
     m = end_steps >= (1 - fraction) * budget
     return float(lengths[m].mean()) if m.any() else float(lengths[-1])
@@ -86,8 +94,8 @@ def cell_verdicts(runs: dict) -> dict:
         crit = [seed_criteria(r['end_steps'], r['lengths']) for r in seeds]
         out[cell] = dict(n=len(seeds), n_escaped=sum(c['escaped'] for c in crit),
                          n_plateau=sum(c['plateau'] for c in crit),
-                         escapes=sum(c['escaped'] for c in crit) >= 3,
-                         reproduces=sum(c['plateau'] for c in crit) >= 4,
+                         escapes=sum(c['escaped'] for c in crit) >= CELL_ESCAPE_MIN,
+                         reproduces=sum(c['plateau'] for c in crit) >= C_REPRODUCE_MIN,
                          endpoints=[endpoint(r['end_steps'], r['lengths']) for r in seeds])
     out['gates_pass'] = bool(out.get('C', {}).get('reproduces') and out.get('P', {}).get('escapes'))
     return out

@@ -26,6 +26,7 @@ from analysis.phase2a_geometry_check import waypoint_curvatures
 
 REPO = Path(__file__).resolve().parents[1]
 DEDUPE_EPS_M = 1e-9
+GEOMETRY_TOLERANCE = 0.20   # passes(): cell C's IQM endpoint must be within this fraction of the prediction
 
 
 def _steps_to_first_limit(radius: np.ndarray, seg: np.ndarray, start: int, direction: int,
@@ -85,7 +86,7 @@ def predicted_plateau_steps(waypoints, min_radius_m: float, step_dist_m: float) 
     return mean_steps_to_limit(radius, seg, min_radius_m, step_dist_m)
 
 
-def passes(predicted: float, observed_c_iqm: float, tol: float = 0.20) -> bool:
+def passes(predicted: float, observed_c_iqm: float, tol: float = GEOMETRY_TOLERANCE) -> bool:
     return math.isfinite(predicted) and abs(observed_c_iqm - predicted) <= tol * predicted
 
 
@@ -116,7 +117,7 @@ def main(argv) -> None:
 
     out = dict(min_radius_m=min_radius, radius_action=action['action'], step_dist_m=step_dist,
                predicted_steps=predicted_plateau_steps(waypoints, min_radius, step_dist),
-               tolerance=0.20)
+               tolerance=GEOMETRY_TOLERANCE)
     (REPO / 'results').mkdir(exist_ok=True)
     (REPO / 'results' / 'geometry_prediction.json').write_text(json.dumps(out, indent=2))
     print(out)
