@@ -14,5 +14,14 @@
   "sims": 400,
   "n_boot": 500,
   "grid_step": 0.25,
-  "note": "between-seed variance is not identifiable from one archived seed, so the seed SD is bracketed at 1x/3x/10x of the archived within-seed noise; the MDE is computed at the strictest Holm step (one-sided alpha=0.01) for the 5-member family, so a non-significant comparison at any Holm step is read against these bracketed values"
+  "note": "between-seed variance is not identifiable from one archived seed, so the seed SD is bracketed at 1x/3x/10x of the archived within-seed noise; the MDE is computed at the strictest Holm step (one-sided alpha=0.01) for the 5-member family, so a non-significant comparison at any Holm step is read against these bracketed values",
+  "equivalence_power": {
+    "x1": 1.0,
+    "x3": 1.0,
+    "x10": 0.5025
+  },
+  "equivalence_margin_steps": 10.0,
+  "equivalence_ci": 0.95,
+  "equivalence_sims": 400,
+  "equivalence_note": "P(D-A declared equivalent | true difference 0): both 95% CI bounds inside \u00b1equivalence_margin_steps, at n seeds per cell, per seed-SD bracket"
 }

@@ -46,3 +46,22 @@ def test_power_refuses_a_blocked_or_unprovenanced_gate(tmp_path, monkeypatch, kw
     with pytest.raises(SystemExit):
         testbed_power.main()
     assert not (tmp_path / 'results' / 'testbed_power.json').exists()
+
+
+# ================================================ final fix wave (I1, I3)
+
+def test_power_adds_equivalence_power_and_keeps_every_key(tmp_path, monkeypatch):
+    from analysis import stats
+    from analysis.testbed_v8_verdicts import MARGIN, T3_FAMILY
+    _gate(tmp_path)
+    monkeypatch.setattr(testbed_power, 'REPO', tmp_path)
+    monkeypatch.setattr(testbed_power, 'EQ_SIMS', 40)
+    monkeypatch.setattr(testbed_power, 'EQ_N_BOOT', 100)
+    testbed_power.main()
+    out = json.loads((tmp_path / 'results' / 'testbed_power.json').read_text())
+    assert set(out) >= {'sd', 'n_raw', 'n', 'delta', 'alpha', 'family_size', 'power', 'source', 'budget',
+                        'overrides_hash'}
+    assert 0.0 <= out['equivalence_power'] <= 1.0
+    assert out['equivalence_margin'] == MARGIN and out['equivalence_ci'] == stats.CI
+    assert out['equivalence_n'] == out['n'] and out['t3_family_size'] == len(T3_FAMILY)
+    assert out['family_size'] == testbed_power.FAMILY_SIZE == 5 and 'conservative' in out['family_size_note']

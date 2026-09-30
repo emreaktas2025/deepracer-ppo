@@ -9,6 +9,11 @@ so the seed SD is bracketed at 1x, 3x and 10x the within-seed noise of the
 archived run's final-window mean. A non-significant comparison is read
 against these numbers.
 
+It also states the D-A equivalence test's power (final-review ruling I1):
+P(declare equivalent | true difference 0) at the registered n, 95% CI and
+±10-step margin, for each seed-SD bracket. Where it is low, an inconclusive
+D-A clause is the expected outcome, not evidence against equivalence.
+
     python -m analysis.deepracer_power
 """
 from __future__ import annotations
@@ -19,12 +24,17 @@ from pathlib import Path
 import numpy as np
 
 from analysis import stats
+from analysis.deepracer_verdicts import EQ_MARGIN_STEPS, FAMILY, FAMILY_ALPHA, REQUIRED_SEEDS
 
 REPO = Path(__file__).resolve().parents[1]
 V1_RUN = 'deepracer-v0__time_trial_wide__42__1776824375'
 
-FAMILY_SIZE = 5             # analysis.deepracer_verdicts.FAMILY: A, D, E, B, F vs C
-ALPHA = 0.05
+FAMILY_SIZE = len(FAMILY)   # A, D, E, B, F vs C
+ALPHA = FAMILY_ALPHA
+N_SEEDS = REQUIRED_SEEDS
+BRACKETS = (1, 3, 10)       # seed SD = k x the archived within-seed noise
+POWER, SIMS = 0.8, 400
+EQ_SIMS = 400               # equivalence-power simulations per bracket
 HOLM_ALPHA = ALPHA / FAMILY_SIZE           # 0.01: the strictest (smallest-p) Holm step
 CI = 1.0 - 2.0 * HOLM_ALPHA                # 0.98: two-sided percentile CI whose lower
                                             # bound is the one-sided HOLM_ALPHA quantile
@@ -55,24 +65,38 @@ def min_detectable_difference(seed_sd: float, n: int = 5, power: float = 0.8, rn
     return float('inf')
 
 
+def statement(window, source: str = V1_RUN) -> dict:
+    """The power statement for an archived final window of episode lengths."""
+    window = np.asarray(window, float)
+    sd0 = archived_window_sd(window)
+    n = N_SEEDS
+    return dict(
+        source=source, window_episodes=int(window.size), window_mean=float(window.mean()),
+        within_seed_sd_of_window_mean=sd0,
+        mde_steps={f'x{k}': min_detectable_difference(k * sd0, n=n, power=POWER, sims=SIMS, n_boot=N_BOOT)
+                   for k in BRACKETS},
+        ci=CI, n=n, power=POWER, sims=SIMS, n_boot=N_BOOT, grid_step=GRID_STEP,
+        note='between-seed variance is not identifiable from one archived seed, so the seed SD is '
+             'bracketed at 1x/3x/10x of the archived within-seed noise; the MDE is computed at the '
+             'strictest Holm step (one-sided alpha=0.01) for the 5-member family, so a non-significant '
+             'comparison at any Holm step is read against these bracketed values',
+        equivalence_power={f'x{k}': stats.equivalence_power(k * sd0, n, EQ_MARGIN_STEPS, sims=EQ_SIMS,
+                                                            n_boot=N_BOOT, ci=stats.CI,
+                                                            rng=np.random.default_rng(0))
+                           for k in BRACKETS},
+        equivalence_margin_steps=EQ_MARGIN_STEPS, equivalence_ci=stats.CI, equivalence_sims=EQ_SIMS,
+        equivalence_note='P(D-A declared equivalent | true difference 0): both 95% CI bounds inside '
+                         '±equivalence_margin_steps, at n seeds per cell, per seed-SD bracket',
+    )
+
+
 def main() -> None:
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
     ea = EventAccumulator(str(REPO / 'deepracer' / 'runs' / V1_RUN), size_guidance={'scalars': 0})
     ea.Reload()
     ev = ea.Scalars('charts/episodic_length')
     steps = np.array([e.step for e in ev]); lengths = np.array([e.value for e in ev])
-    window = lengths[steps >= 0.9 * steps.max()]
-    sd0 = archived_window_sd(window)
-    n, power, sims = 5, 0.8, 400
-    out = dict(source=V1_RUN, window_episodes=int(window.size), window_mean=float(window.mean()),
-               within_seed_sd_of_window_mean=sd0,
-               mde_steps={f'x{k}': min_detectable_difference(k * sd0, n=n, power=power, sims=sims)
-                          for k in (1, 3, 10)},
-               ci=CI, n=n, power=power, sims=sims, n_boot=N_BOOT, grid_step=GRID_STEP,
-               note='between-seed variance is not identifiable from one archived seed, so the seed SD is '
-                    'bracketed at 1x/3x/10x of the archived within-seed noise; the MDE is computed at the '
-                    'strictest Holm step (one-sided alpha=0.01) for the 5-member family, so a non-significant '
-                    'comparison at any Holm step is read against these bracketed values')
+    out = statement(lengths[steps >= 0.9 * steps.max()])
     (REPO / 'results').mkdir(exist_ok=True)
     (REPO / 'results' / 'deepracer_power.json').write_text(json.dumps(out, indent=2))
     print(out)
