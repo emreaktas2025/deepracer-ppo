@@ -1,0 +1,10 @@
+{
+  "sd": 0.01652659682279513,
+  "n_raw": 1,
+  "n": 10,
+  "delta": 0.1,
+  "alpha": 0.05,
+  "family_size": 5,
+  "power": 0.8,
+  "source": "results/learnability_gate.json"
+}

@@ -1,0 +1,37 @@
+{
+  "budget": 2000000,
+  "seed": 4,
+  "overrides": {
+    "speed_noise_sigma": 0.02,
+    "mean_corner_spacing": 40.0,
+    "num_rays": 64
+  },
+  "endpoint": 0.7550119574310835,
+  "episodes": 8672,
+  "wall_clock_seconds": 547.7205550670624,
+  "provenance": {
+    "overrides": {
+      "speed_noise_sigma": 0.02,
+      "mean_corner_spacing": 40.0,
+      "num_rays": 64
+    },
+    "base_v8": {
+      "random_track": true,
+      "texture_period": 4.0,
+      "ray_scale": 0.1,
+      "reward": "delta",
+      "cap_mode": "timeout",
+      "max_episode_steps": 400,
+      "inertia": 0.96,
+      "limit_range": [
+        0.55,
+        1.15
+      ],
+      "include_velocity": false,
+      "num_frames": 1,
+      "reward_scale": 0.01
+    },
+    "budget": 2000000,
+    "seed": 4
+  }
+}
