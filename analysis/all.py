@@ -25,17 +25,30 @@ anything that does not match the pre-registration:
   deepracer   every run's cell fields hash to the protocol's FROZEN cell
               hash (and that stored hash is self-consistent), its PPO
               hyperparameters, budget and world are the protocol's, its
-              racing_line_world is unset, its seed is a protocol seed, and
-              each present cell has every protocol seed and ran to the end.
+              racing_line_world is unset, its seed is a protocol seed, every
+              session's git_sha descends from prereg-v8 (never 'unknown'),
+              and each present cell has every protocol seed and ran to the
+              end -- except a run protocol/deviations.yaml records as
+              `kind: run failed` (cell, seed, reason): that cell is analysed
+              on its remaining seeds as descriptive, and every clause that
+              depends on it is "not testable".
   geometry    the prediction file must match protocol/deviations.yaml's single
               "input arrived" entry (spec §0.6); without that entry the
               geometry row is "not yet run".
 
+Refusals are per tier (final-review ruling I4): the freeze and protocol
+checks above refuse everything, but a data refusal refuses only its tier
+(testbed, benchmarks or deepracer). Every tier is analysed, each refused
+tier's verdict file records only {"refused": reason}, summary.md lists the
+refused tiers and their reasons, and the command exits 1 at the end if any
+tier was refused. Off-protocol data are never analysed.
+
 Outputs, all written atomically (temp file + os.replace) in UTF-8, into
---results, and only after every refusal check has passed: revision_audit.csv,
-testbed_verdicts.json, benchmark_verdicts.json, deepracer_verdicts.json (each
-only when its data exists) and summary.md, one row per registered prediction:
-confirmed / refuted / not testable / not yet run. JSON is strict
+--results: revision_audit.csv, testbed_verdicts.json, benchmark_verdicts.json,
+deepracer_verdicts.json (each only when its data exists or its tier was
+refused) and summary.md: one row per registered prediction (confirmed /
+refuted / inconclusive / not testable / not yet run / refused), then every
+clause with its three-way label, estimate and interval. JSON is strict
 (allow_nan=False): a non-finite number is written as the string "inf", "-inf"
 or "nan" (e.g. an infinite predicted plateau, which never passes).
 
@@ -84,13 +97,23 @@ GEOMETRY_INPUT_KEYS = ('predicted_steps', 'min_radius_m', 'step_dist_m', 'radius
 
 CELL_FIELDS = ('reward', 'num_frames', 'stack_mode', 'fix_dones')
 TESTBED_EXPERIMENTS = ('T2v8', 'T3v8', 'T4v8', 'T5v8')
-NOT_YET_RUN, NOT_TESTABLE, CONFIRMED, REFUTED = 'not yet run', 'not testable', 'confirmed', 'refuted'
+NOT_YET_RUN, REFUSED = 'not yet run', 'refused'
+NOT_TESTABLE, CONFIRMED, REFUTED = stats.NOT_TESTABLE, stats.CONFIRMED, stats.REFUTED
+TIER_FILES = dict(testbed='testbed_verdicts.json', benchmarks='benchmark_verdicts.json',
+                  deepracer='deepracer_verdicts.json')
 _TB_NAME = re.compile(r'^(?P<cell>.+)__seed(?P<seed>\d+)\.json$')
 _BENCH_NAME = re.compile(r'^(?P<env>.+?)__(?P<arm>.+)__seed(?P<seed>\d+)\.json$')
 
 
+class Refused(SystemExit):
+    """A refusal; `reason` is the message without the 'analysis refused: ' prefix."""
+    def __init__(self, reason: str):
+        super().__init__(f'analysis refused: {reason}')
+        self.reason = reason
+
+
 def _refuse(msg: str):
-    raise SystemExit(f'analysis refused: {msg}')
+    raise Refused(msg)
 
 
 def _rng():
@@ -199,7 +222,27 @@ def check_deepracer_run(cell: str, manifest: dict, protocol: dict, *, world) -> 
         _refuse(f"{name}: world {world!r} is not the protocol world {dr['world']!r}")
     if seed not in dr['seeds']:
         _refuse(f"{name}: seed {seed!r} is not a protocol seed {dr['seeds']}")
+    _check_sessions_descend_from_freeze(name, manifest)
     return seed
+
+
+def _check_sessions_descend_from_freeze(name: str, manifest: dict) -> None:
+    """Every session (src.run_record.start_session) recorded the commit it ran
+    at; each must be a known descendant of prereg-v8 -- a run launched before
+    the freeze, or from an unknown commit, is not the pre-registered run."""
+    sessions = manifest.get('sessions') or []
+    if not sessions:
+        _refuse(f'{name}: the manifest records no session, so the commit it ran at cannot be verified')
+    for i, session in enumerate(sessions):
+        sha = session.get('git_sha')
+        if not sha or sha == 'unknown':
+            _refuse(f'{name}: session {i} records git_sha {sha!r}, so it cannot be shown to descend '
+                    f'from {PREREG_TAG}')
+        anc = subprocess.run(['git', 'merge-base', '--is-ancestor', PREREG_TAG, sha], capture_output=True,
+                             text=True, cwd=Path(bp.REPO))
+        if anc.returncode != 0:
+            _refuse(f'{name}: session {i} ran at {sha}, which is not a known descendant of {PREREG_TAG} '
+                    '(launched before the freeze, or a commit this repository does not have)')
 
 
 def _run_world(run_dir: Path):
@@ -213,11 +256,15 @@ def _run_dirs(root) -> list[Path]:
     return [d for d in sorted(Path(root).glob('*_seed*')) if d.is_dir()]
 
 
-def check_deepracer_root(root: Path, protocol: dict) -> set:
+def check_deepracer_root(root: Path, protocol: dict, failed: dict | None = None) -> set:
     """Every run directory matches the protocol; every present cell has every
-    protocol seed and ran to the end. Returns the set of present cells."""
+    protocol seed and ran to the end, except the runs `failed`
+    ({(cell, seed): reason}, from deviations.yaml) records as failed. Returns
+    the set of present cells."""
     from analysis import deepracer_verdicts as dv
+    failed = failed or {}
     seeds_by_cell: dict = {}
+    present: set = set()
     for d in _run_dirs(root):
         missing = [f for f in ('manifest.json', 'episodes.csv', 'configs/environment_params.yaml')
                    if not (d / f).is_file()]
@@ -232,26 +279,53 @@ def check_deepracer_root(root: Path, protocol: dict) -> set:
         with open(d / 'episodes.csv', newline='', encoding='utf-8') as f:
             rows = list(csv.DictReader(f))
         last = int(rows[-1]['global_step']) if rows else 0
+        present.add(cell)
+        if (cell, seed) in failed:
+            if last >= dv.MIN_FINAL_STEP:
+                _refuse(f'{cell}_seed{seed}: recorded as "run failed" in deviations.yaml but ran to '
+                        f'global_step {last}; a complete run is analysed, never dropped')
+            continue
         if last < dv.MIN_FINAL_STEP:
             _refuse(f'{cell}_seed{seed}: stopped at global_step {last} < {dv.MIN_FINAL_STEP} '
-                    '(spec §6: no early stopping; record a deviation)')
+                    '(spec §6: no early stopping; record a "run failed" deviation)')
         seeds_by_cell.setdefault(cell, []).append(seed)
-    for cell, seeds in seeds_by_cell.items():
-        if sorted(seeds) != sorted(protocol['deepracer']['seeds']):
-            _refuse(f"deepracer cell {cell} has seeds {sorted(seeds)}, not the protocol seeds "
-                    f"{protocol['deepracer']['seeds']}")
-    return set(seeds_by_cell)
+    for cell in present:
+        seeds = sorted(seeds_by_cell.get(cell, []))
+        expected = sorted(s for s in protocol['deepracer']['seeds'] if (cell, s) not in failed)
+        if seeds != expected:
+            _refuse(f"deepracer cell {cell} has complete seeds {seeds}, not the protocol seeds "
+                    f"{protocol['deepracer']['seeds']} less its recorded run failures")
+    return present
 
 
-def _geometry_input(geometry: Path, deviations: Path):
+def _load_deviations(deviations: Path) -> list:
+    if not Path(deviations).exists():
+        _refuse(f'{deviations} is missing')
+    return [d for d in (yaml.safe_load(Path(deviations).read_text(encoding='utf-8')) or []) if isinstance(d, dict)]
+
+
+def _run_failures(entries: list, protocol: dict, deviations: Path) -> dict:
+    """{(cell, seed): reason} for every deviations.yaml `kind: run failed` entry;
+    each must name a protocol DeepRacer cell and seed and give a reason, once."""
+    out: dict = {}
+    for e in (d for d in entries if d.get('kind') == 'run failed'):
+        dr = protocol.get('deepracer') or {}
+        cell, seed, reason = e.get('cell'), e.get('seed'), e.get('reason')
+        if (cell not in (dr.get('cells') or {}) or seed not in (dr.get('seeds') or [])
+                or not isinstance(reason, str) or not reason.strip()):
+            _refuse(f'{deviations}: "run failed" entry {e!r} must name a protocol DeepRacer cell, a '
+                    'protocol seed and a reason')
+        if (cell, seed) in out:
+            _refuse(f'{deviations}: two "run failed" entries for {cell}_seed{seed}')
+        out[(cell, seed)] = reason
+    return out
+
+
+def _geometry_input(geometry: Path, deviations: Path, loaded: list):
     """The geometry prediction, if protocol/deviations.yaml records it as
     arrived (spec §0.6): None without that entry; refused if the entry and
     the prediction file disagree, or if there is more than one entry."""
-    if not Path(deviations).exists():
-        _refuse(f'{deviations} is missing')
-    entries = [d for d in (yaml.safe_load(Path(deviations).read_text(encoding='utf-8')) or [])
-               if isinstance(d, dict) and d.get('kind') == 'input arrived'
-               and d.get('input') == 'geometry_prediction']
+    entries = [d for d in loaded if d.get('kind') == 'input arrived' and d.get('input') == 'geometry_prediction']
     if not entries:
         return None
     if len(entries) > 1:
@@ -278,26 +352,40 @@ def _same(a, b) -> bool:
 
 
 def _deepracer(root: Path, protocol: dict, geometry: Path, deviations: Path) -> dict:
-    geometry_input = _geometry_input(geometry, deviations)
+    entries = _load_deviations(deviations)
+    geometry_input = _geometry_input(geometry, deviations, entries)
+    failed = _run_failures(entries, protocol, deviations)
     if not Path(root).is_dir() or not _run_dirs(root):
         return {}
     from analysis import deepracer_verdicts as dv
     from analysis.geometry_prediction import passes
-    present = check_deepracer_root(root, protocol)
-    runs = dv.load_runs(root)
+    present = check_deepracer_root(root, protocol, failed)
+    runs = {c: [r for r in rs if (c, r['manifest']['config']['seed']) not in failed]
+            for c, rs in dv.load_runs(root).items()}
+    failed_by_cell = {c: sorted(s for fc, s in failed if fc == c) for c in present}
+    failed_by_cell = {c: s for c, s in failed_by_cell.items() if s}
     try:
-        out = dict(verdicts=dv.cell_verdicts(runs))
+        out = dict(verdicts=dv.cell_verdicts(runs, failed=failed_by_cell))
+        if failed:
+            out['run_failures'] = [dict(cell=c, seed=s, reason=r) for (c, s), r in sorted(failed.items())]
         if present == set(protocol['deepracer']['cells']):
             rng = _rng()
-            comps = dv.comparisons(runs, rng)
+            comps = dv.comparisons(runs, rng, descriptive=tuple(failed_by_cell))
             out.update(comparisons=comps, hypotheses=dv.hypothesis_table(out['verdicts'], comps))
     except ValueError as e:
         _refuse(f'deepracer: {e}')
     if 'C' in present and geometry_input is not None:
         predicted = float(geometry_input['predicted_steps'])
-        observed = stats.iqm(out['verdicts']['C']['endpoints'])
-        out['geometry'] = dict(predicted_steps=predicted, observed_c_iqm=observed,
-                               passes=passes(predicted, observed), source=Path(geometry).name)
+        c = out['verdicts']['C']
+        observed = stats.iqm(c['endpoints'])
+        if c.get('descriptive'):
+            out['geometry'] = dict(predicted_steps=predicted, observed_c_iqm=observed, passes=None,
+                                   label=NOT_TESTABLE, reason='cell C has a recorded run failure',
+                                   source=Path(geometry).name)
+        else:
+            ok = passes(predicted, observed)
+            out['geometry'] = dict(predicted_steps=predicted, observed_c_iqm=observed, passes=ok,
+                                   label=CONFIRMED if ok else REFUTED, source=Path(geometry).name)
     return out
 
 
@@ -405,44 +493,106 @@ def _benchmarks(root: Path, protocol: dict) -> dict:
         return {}
     from analysis import benchmark_verdicts as bvm
     data = check_benchmark_root(root, protocol)
-    return {env: bvm.env_verdict(recs, _rng()) for env, recs in data.items()}
+    out = {}
+    for env, recs in data.items():
+        try:
+            out[env] = bvm.env_verdict(recs, _rng())
+        except ValueError as e:
+            _refuse(f'benchmark env {env}: {e}')
+    return out
 
 
 # ------------------------------------------------------------------- summary
 
-def _holds(v: dict) -> str:
-    return CONFIRMED if v['prediction_holds'] else REFUTED
+def _label(v: dict) -> str:
+    return v['label']
 
 
-def _summary_rows(protocol: dict, tb: dict, bv: dict, dv: dict) -> list[tuple[str, str, str]]:
+def _summary_rows(protocol: dict, tb: dict, bv: dict, dv: dict, refused=None) -> list[tuple[str, str, str]]:
+    refused = refused or {}
     preds = protocol.get('predictions') or {}
     rows = []
     for k, text in (preds.get('testbed') or {}).items():
         if f'{k}v8' not in TESTBED_EXPERIMENTS:
             _refuse(f'registered testbed prediction {k!r} has no evaluator in analysis/all.py')
         v = tb.get(f'{k}v8')
-        status = (NOT_YET_RUN if v is None else
-                  NOT_TESTABLE if v.get('status') == 'not testable' else _holds(v))
+        status = REFUSED if 'testbed' in refused else NOT_YET_RUN if v is None else _label(v)
         rows.append((f'testbed {k}', status, text))
     envs = (protocol.get('benchmarks') or {}).get('envs') or {}
     text = preds.get('benchmarks', '')
     if not envs:
-        rows.append(('benchmarks', NOT_YET_RUN, text))
+        rows.append(('benchmarks', REFUSED if 'benchmarks' in refused else NOT_YET_RUN, text))
     for env in envs:
-        rows.append((f'benchmarks {env}', NOT_YET_RUN if env not in bv else _holds(bv[env]), text))
+        status = REFUSED if 'benchmarks' in refused else NOT_YET_RUN if env not in bv else _label(bv[env])
+        rows.append((f'benchmarks {env}', status, text))
     hyps, geometry = dv.get('hypotheses', {}), dv.get('geometry')
-    gates_pass = dv.get('verdicts', {}).get('gates_pass')
+    verdicts = dv.get('verdicts', {})
+    # Spec §6: if C does not reproduce or P does not escape (with complete data,
+    # or with a recorded run failure), every other cell is descriptive only --
+    # known as soon as C or P is in, whether or not the other cells have run.
+    gates_failed = (('C' in verdicts and not verdicts['C'].get('reproduces'))
+                    or ('P' in verdicts and not verdicts['P'].get('escapes')))
     for h, text in (preds.get('deepracer') or {}).items():
-        if h == 'geometry':
-            status = NOT_YET_RUN if geometry is None else (CONFIRMED if geometry['passes'] else REFUTED)
-        elif h in ('H_obs', 'H_reward', 'H_capacity', 'H_dones', 'none'):
-            # Spec §6: if C does not reproduce or P does not escape, every
-            # other cell is descriptive only.
-            status = (NOT_YET_RUN if h not in hyps else NOT_TESTABLE if not gates_pass else
-                      CONFIRMED if hyps[h]['consistent'] else REFUTED)
-        else:
+        if h not in ('geometry', 'H_obs', 'H_reward', 'H_capacity', 'H_dones', 'none'):
             _refuse(f'registered deepracer prediction {h!r} has no evaluator in analysis/all.py')
+        if 'deepracer' in refused:
+            status = REFUSED
+        elif h == 'geometry':
+            status = NOT_YET_RUN if geometry is None else geometry['label']
+        else:
+            status = (hyps[h]['label'] if h in hyps else NOT_TESTABLE if gates_failed else NOT_YET_RUN)
         rows.append((f'deepracer {h}', status, text))
+    return rows
+
+
+def _num(x) -> str:
+    if isinstance(x, (int, float)) and not isinstance(x, bool):
+        return f'{x:.4g}'
+    return str(x)
+
+
+def _interval(c: dict) -> str:
+    if 'level' in c and 'lo' in c:
+        return (f"[{_num(c['lo'])}, {_num(c['hi'])}], one-sided bounds at {_num(c['level'])} "
+                f"(Holm step {c['step'] + 1}, p = {_num(c['p'])})")
+    if 'lo' in c and 'ci' in c:
+        return f"{_num(100 * c['ci'])}% CI [{_num(c['lo'])}, {_num(c['hi'])}]"
+    if 'lo' in c:
+        return f"[{_num(c['lo'])}, {_num(c['hi'])}]"
+    return ''
+
+
+def _clause_detail(c: dict) -> tuple[str, str]:
+    if c.get('test') == 'between':
+        return '', '; '.join(f"{side} side {c[k]['label']} {_interval(c[k])}".rstrip()
+                             for side, k in (('lower', 'lo_side'), ('upper', 'hi_side')))
+    if 'diff' in c:
+        return _num(c['diff']), _interval(c)
+    if 'slope' in c:
+        return f"slope {_num(c['slope'])}", _interval(c)
+    if 'n_escaped' in c:
+        return f"{c['n_escaped']}/{c['n']} seeds escaped", ''
+    return '', c.get('reason', '')
+
+
+def _clause_rows(tb: dict, bv: dict, dv: dict) -> list[tuple[str, ...]]:
+    """(prediction, clause, label, estimate, interval) for every clause of every evaluated prediction."""
+    rows = []
+
+    def add(prediction, clauses):
+        for name, c in (clauses or {}).items():
+            rows.append((prediction, name, c['label'], *_clause_detail(c)))
+    for e, v in tb.items():
+        add(f"testbed {e.removesuffix('v8')}", v.get('clauses'))
+    for env, v in bv.items():
+        add(f'benchmarks {env}', v.get('clauses'))
+    for h, v in dv.get('hypotheses', {}).items():
+        add(f'deepracer {h}', v.get('clauses'))
+    g = dv.get('geometry')
+    if g is not None:
+        detail = (f"C IQM {_num(g['observed_c_iqm'])} vs predicted {_num(g['predicted_steps'])}",
+                  g.get('reason', ''))
+        rows.append(('deepracer geometry', 'C IQM within ±20% of the prediction', g['label'], *detail))
     return rows
 
 
@@ -452,33 +602,63 @@ def _cell(s) -> str:
 
 def analyse(protocol, testbed_root, bench_root, deepracer_root, geometry=GEOMETRY,
             deviations=DEVIATIONS) -> dict:
-    """Every refusal check and every verdict; writes nothing."""
-    tb = _testbed(testbed_root, protocol)
-    bv = _benchmarks(bench_root, protocol)
-    dv = _deepracer(deepracer_root, protocol, geometry, deviations)
-    return dict(tb=tb, bv=bv, dv=dv, rows=_summary_rows(protocol, tb, bv, dv))
+    """Every refusal check and every verdict; writes nothing. A data refusal
+    refuses only its tier (`refused`: {tier: reason}); the others still run."""
+    refused: dict = {}
+
+    def tier(name, fn):
+        try:
+            return fn()
+        except Refused as e:
+            refused[name] = e.reason
+            return {}
+    tb = tier('testbed', lambda: _testbed(testbed_root, protocol))
+    bv = tier('benchmarks', lambda: _benchmarks(bench_root, protocol))
+    dv = tier('deepracer', lambda: _deepracer(deepracer_root, protocol, geometry, deviations))
+    return dict(tb=tb, bv=bv, dv=dv, refused=refused, rows=_summary_rows(protocol, tb, bv, dv, refused),
+                clauses=_clause_rows(tb, bv, dv))
+
+
+def _refusal_message(refused: dict) -> str:
+    return '; '.join(f'{t}: {r}' for t, r in refused.items())
 
 
 def run(results, protocol, testbed_root, bench_root, deepracer_root, geometry=GEOMETRY,
         deviations=DEVIATIONS) -> dict:
-    return write(results, analyse(protocol, testbed_root, bench_root, deepracer_root, geometry, deviations))
+    """analyse + write; then, if any tier was refused, raise Refused naming each."""
+    analysis = analyse(protocol, testbed_root, bench_root, deepracer_root, geometry, deviations)
+    out = write(results, analysis)
+    if analysis['refused']:
+        raise Refused(_refusal_message(analysis['refused']))
+    return out
 
 
 def write(results, analysis: dict) -> dict:
     results = Path(results)
     tb, bv, dv, rows = analysis['tb'], analysis['bv'], analysis['dv'], analysis['rows']
+    refused = analysis.get('refused') or {}
     results.mkdir(parents=True, exist_ok=True)
-    if tb:
-        _write_json(results / 'testbed_verdicts.json', tb)
-    if bv:
-        _write_json(results / 'benchmark_verdicts.json', bv)
-    if dv:
-        _write_json(results / 'deepracer_verdicts.json', dv)
+    for tier_name, data in (('testbed', tb), ('benchmarks', bv), ('deepracer', dv)):
+        if tier_name in refused:
+            # Overwrite any earlier verdicts: a refused tier has none.
+            _write_json(results / TIER_FILES[tier_name], dict(refused=refused[tier_name]))
+        elif data:
+            _write_json(results / TIER_FILES[tier_name], data)
     lines = ['| prediction | status | registered prediction |', '|---|---|---|']
     lines += [f'| {_cell(a)} | {_cell(b)} | {_cell(c)} |' for a, b, c in rows]
+    lines += ['', '## Clauses', '',
+              'Superiority: confirmed if the lower bound > 0, refuted if the upper bound <= 0, else '
+              'inconclusive. Equivalence: confirmed if the CI lies inside (-m, m), refuted if it misses '
+              '[-m, m], else inconclusive. A prediction is refuted if any clause is refuted and confirmed '
+              'only if every clause is confirmed.', '',
+              '| prediction | clause | label | estimate | interval |', '|---|---|---|---|---|']
+    lines += ['| ' + ' | '.join(_cell(x) for x in row) + ' |' for row in analysis.get('clauses') or []]
+    if refused:
+        lines += ['', '## Refused tiers', '']
+        lines += [f'- {t}: {_cell(r)}' for t, r in refused.items()]
     _write_text(results / 'summary.md', '\n'.join(lines) + '\n')
     return dict(summary_rows=len(rows), testbed=sorted(tb), benchmarks=sorted(bv),
-                deepracer=sorted(dv))
+                deepracer=sorted(dv), refused=sorted(refused))
 
 
 def main(argv=None) -> int:
@@ -497,12 +677,15 @@ def main(argv=None) -> int:
     roots = (Path(a.testbed_root), Path(a.bench_root), Path(a.deepracer_root))
     check_frozen(protocol_path, outcome_data_present(*roots))
     protocol = yaml.safe_load(protocol_path.read_text(encoding='utf-8'))
-    analysis = analyse(protocol, *roots, Path(a.geometry), Path(a.deviations))   # every refusal first
+    analysis = analyse(protocol, *roots, Path(a.geometry), Path(a.deviations))   # every tier, refusals kept
     from analysis import revision_audit
     Path(a.results).mkdir(parents=True, exist_ok=True)
     revision_audit.main(a.results)
     out = write(a.results, analysis)
     print(f"wrote {a.results}: {out['summary_rows']} predictions in summary.md")
+    if analysis['refused']:
+        print(f"analysis refused: {_refusal_message(analysis['refused'])}", file=sys.stderr)
+        return 1
     return 0
 
 

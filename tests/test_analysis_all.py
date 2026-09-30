@@ -26,6 +26,14 @@ TB_BUDGET = 1_000_000
 TB_SEEDS = [0, 1, 2, 3, 4]
 DR_CELLS = yaml.safe_load((ROOT / 'pace' / 'cells.yaml').read_text())
 PPO = yaml.safe_load((ROOT / 'deepracer' / 'configs' / 'hyper_params.yaml').read_text())
+FIXTURE_SHA = 'f' * 40            # a session git_sha the fake git treats as descending from prereg-v8
+
+
+@pytest.fixture(autouse=True)
+def _fake_git(monkeypatch):
+    # Every DeepRacer run's session git_sha is checked with `git merge-base
+    # --is-ancestor prereg-v8 <sha>` (final review I5); answer it with the fake.
+    monkeypatch.setattr(aa.subprocess, 'run', _git())
 
 
 # ---------------------------------------------------------------- fixtures
@@ -99,7 +107,9 @@ def _manifest(cell, seed, **config_changes):
     cfg = dict(DR_CELLS['cells'][cell], seed=seed, total_timesteps=DR_CELLS['budget'], obs_dim=256,
                racing_line_world=None, **manifest_hparams(PPO))
     cfg.update(config_changes)
-    return dict(config=cfg, config_hash='x' * 16, sessions=[], completed=True)
+    session = dict(start_step=0, last_step=DR_CELLS['budget'], sps=100.0, host='atl1', cpu='x',
+                   git_sha=FIXTURE_SHA, slurm_job='1', started_at='2026-10-10T00:00:00')
+    return dict(config=cfg, config_hash='x' * 16, sessions=[session], completed=True)
 
 
 def _write_dr_run(root, cell, seed, length=35, world=None, manifest=None, last_step=700_000,
@@ -133,6 +143,8 @@ def _run(tmp_path, protocol, deviations=(), **roots):
 def _summary(out):
     rows = {}
     for line in (out / 'summary.md').read_text(encoding='utf-8').splitlines()[2:]:
+        if not line.strip():
+            break                                   # the prediction table ends at the first blank line
         cells = [c.strip() for c in line.strip('|').split('|')]
         rows[cells[0]] = cells[1]
     return rows
@@ -200,7 +212,8 @@ def test_run_refuses_a_mismatching_deepracer_run_dir_before_any_verdict(tmp_path
                       manifest=_manifest('C', s, fix_dones=True) if s == 2 else None)
     with pytest.raises(SystemExit, match='C_seed2'):
         _run(tmp_path, protocol)
-    assert not (tmp_path / 'out' / 'deepracer_verdicts.json').exists()
+    dv = json.loads((tmp_path / 'out' / 'deepracer_verdicts.json').read_text(encoding='utf-8'))
+    assert set(dv) == {'refused'} and 'C_seed2' in dv['refused']      # no verdict for a refused tier
 
 
 def test_run_refuses_a_run_dir_whose_name_disagrees_with_its_manifest(tmp_path):
@@ -373,8 +386,8 @@ def test_t3_gets_t2v8s_k1_cell_as_its_baseline(tmp_path, monkeypatch):
 
     def fake_t3(records, rng, k1_records=None):
         seen['k1'] = k1_records
-        return dict(prediction_holds=False)
-    monkeypatch.setattr(tv, 't2', lambda records, rng: dict(prediction_holds=True))
+        return dict(prediction_holds=False, label='refuted', clauses={})
+    monkeypatch.setattr(tv, 't2', lambda records, rng: dict(prediction_holds=True, label='confirmed', clauses={}))
     monkeypatch.setattr(tv, 't3', fake_t3)
     _run(tmp_path, protocol)
     assert [r['cell_id'] for r in seen['k1']] == ['k1'] * len(TB_SEEDS)
@@ -395,9 +408,10 @@ def test_t4_not_testable_and_t5_uses_the_protocols_predictions(tmp_path, monkeyp
     _write_tb(tmp_path / 'tb', 'T4v8')
     _write_tb(tmp_path / 'tb', 'T5v8')
     seen = {}
-    monkeypatch.setattr(tv, 't4', lambda records, rng: dict(status='not testable', min_arm_crash_rate=0.0))
+    monkeypatch.setattr(tv, 't4', lambda records, rng: dict(status='not testable', min_arm_crash_rate=0.0,
+                                                            label='not testable', clauses={}))
     monkeypatch.setattr(tv, 't5', lambda records, preds, rng: seen.setdefault('p', preds) and
-                        dict(prediction_holds=True))
+                        dict(prediction_holds=True, label='confirmed', clauses={}))
     _run(tmp_path, protocol)
     rows = _summary(tmp_path / 'out')
     assert rows['testbed T4'] == 'not testable' and rows['testbed T5'] == 'confirmed'
@@ -412,7 +426,7 @@ def test_benchmark_gate_accepts_a_complete_env_and_writes_verdicts(tmp_path):
     _run(tmp_path, protocol)
     bv = json.loads((tmp_path / 'out' / 'benchmark_verdicts.json').read_text(encoding='utf-8'))
     assert set(bv) == {'CartPole-v1'} and 'prediction_holds' in bv['CartPole-v1']
-    assert _summary(tmp_path / 'out')['benchmarks CartPole-v1'] in ('confirmed', 'refuted')
+    assert _summary(tmp_path / 'out')['benchmarks CartPole-v1'] in ('confirmed', 'refuted', 'inconclusive')
 
 
 def test_benchmark_gate_refuses_an_env_outside_the_protocol(tmp_path):
@@ -542,12 +556,17 @@ import subprocess  # noqa: E402
 _REAL_RUN = subprocess.run
 
 
-def _git(tag='prereg-v8\n', shown=None, show_rc=0):
-    """A fake subprocess.run for `git tag --list` and `git show <tag>:protocol/protocol.yaml`;
+def _git(tag='prereg-v8\n', shown=None, show_rc=0, descendants=(FIXTURE_SHA,), merge_base_rc=1):
+    """A fake subprocess.run for `git tag --list`, `git show <tag>:protocol/protocol.yaml` and
+    `git merge-base --is-ancestor prereg-v8 <sha>` (0 for `descendants`, else `merge_base_rc`);
     every other command (the revision audit's read-only `git log`) runs for real."""
     def fake_run(cmd, **kw):
         if cmd[:2] == ['git', 'log']:
             return _REAL_RUN(cmd, **kw)
+        if cmd[:3] == ['git', 'merge-base', '--is-ancestor']:
+            assert cmd[3] == 'prereg-v8'
+            return subprocess.CompletedProcess(cmd, 0 if cmd[4] in descendants else merge_base_rc,
+                                               stdout='', stderr='')
         if cmd[:3] == ['git', 'tag', '--list']:
             return subprocess.CompletedProcess(cmd, 0, stdout=tag, stderr='')
         if cmd[:2] == ['git', 'show']:
@@ -641,17 +660,20 @@ def test_main_refuses_a_rebuilt_protocol_that_is_not_the_tagged_one(tmp_path, mo
         aa.main(args)
 
 
-# item 4: the revision audit is written only after the refusal checks pass
+# item 4 (superseded by final review I4): refusals are per tier -- every tier
+# runs, the refused ones are listed in summary.md, and main exits 1 at the end.
 
-def test_main_writes_no_revision_audit_when_the_data_is_refused(tmp_path, monkeypatch):
+def test_main_runs_every_tier_and_exits_1_when_a_tier_is_refused(tmp_path, monkeypatch):
     repo = _tmp_repo(tmp_path, monkeypatch)
     monkeypatch.setattr(aa.subprocess, 'run', _git(shown=(repo / 'protocol' / 'protocol.yaml').read_bytes()))
     (tmp_path / 'tb' / 'T2v8').mkdir(parents=True)            # present, incomplete
     e = tmp_path / 'e'
-    with pytest.raises(SystemExit, match='T2v8'):
-        aa.main(_main_args(tmp_path / 'out', tmp_path / 'tb', e, e, e / 'g.json',
-                           ROOT / 'protocol' / 'deviations.yaml'))
-    assert not (tmp_path / 'out' / 'revision_audit.csv').exists()
+    assert aa.main(_main_args(tmp_path / 'out', tmp_path / 'tb', e, e, e / 'g.json',
+                              ROOT / 'protocol' / 'deviations.yaml')) == 1
+    assert (tmp_path / 'out' / 'revision_audit.csv').exists()
+    text = (tmp_path / 'out' / 'summary.md').read_text(encoding='utf-8')
+    assert '## Refused tiers' in text and 'T2v8' in text
+    assert _summary(tmp_path / 'out')['testbed T2'] == 'refused'
 
 
 # item 2a: DeepRacer provenance
@@ -802,3 +824,174 @@ def test_run_dirs_next_to_a_non_directory_named_like_a_run_still_load(tmp_path):
     _run(tmp_path, _protocol())
     dv = json.loads((tmp_path / 'out' / 'deepracer_verdicts.json').read_text(encoding='utf-8'))
     assert set(dv['verdicts']) == {'C', 'gates_pass'}
+
+
+# ============================================================ final fix wave
+
+# I5: a DeepRacer run must have been launched from a descendant of prereg-v8
+
+@pytest.mark.parametrize('sha', ['unknown', None, ''])
+def test_refuses_a_session_whose_git_sha_is_unknown(sha):
+    manifest = _manifest('C', 1)
+    manifest['sessions'][0]['git_sha'] = sha
+    with pytest.raises(SystemExit, match='C_seed1.*git_sha'):
+        aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])
+
+
+@pytest.mark.parametrize('rc', [1, 128])     # not an ancestor; a commit this repo does not know
+def test_refuses_a_run_launched_before_the_freeze(monkeypatch, rc):
+    monkeypatch.setattr(aa.subprocess, 'run', _git(descendants=(), merge_base_rc=rc))
+    with pytest.raises(SystemExit, match='C_seed1.*prereg-v8'):
+        aa.check_deepracer_run('C', _manifest('C', 1), _protocol(), world=DR_CELLS['world'])
+
+
+def test_every_session_is_checked():
+    manifest = _manifest('C', 1)
+    manifest['sessions'].append(dict(manifest['sessions'][0], git_sha='a' * 40, start_step=300_000))
+    with pytest.raises(SystemExit, match='C_seed1.*' + 'a' * 40):
+        aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])
+
+
+def test_refuses_a_run_that_records_no_session():
+    manifest = _manifest('C', 1)
+    manifest['sessions'] = []
+    with pytest.raises(SystemExit, match='C_seed1.*session'):
+        aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])
+
+
+def test_the_session_field_is_the_one_run_record_writes(tmp_path, monkeypatch):
+    from src import run_record
+    monkeypatch.setattr(run_record, '_git_sha', lambda: FIXTURE_SHA)
+    monkeypatch.setattr(run_record, '_cpu_model', lambda: 'x')
+    run_record.start_session(tmp_path / 'manifest.json', dict(seed=0), 0)
+    written = json.loads((tmp_path / 'manifest.json').read_text())
+    manifest = _manifest('C', 1)
+    assert set(manifest['sessions'][0]) == set(written['sessions'][0])
+    assert written['sessions'][0]['git_sha'] == FIXTURE_SHA
+
+
+# I4: a recorded run failure; refusals per tier
+
+H_OBS_LENGTHS = dict(C=35, P=60, A=60, D=60, E=35, B=35, F=35)
+
+
+def _failed(cell, seed, reason='simulator crashed at 412k steps; resubmission exhausted', **extra):
+    return dict(date='2026-10-12', kind='run failed', cell=cell, seed=seed, reason=reason,
+                outcome_data_seen=False, **extra)
+
+
+def _all_cells(tmp_path, short=None, skip=None):
+    for cell, length in H_OBS_LENGTHS.items():
+        for s in DR_CELLS['seeds']:
+            if (cell, s) == skip:
+                continue
+            _write_dr_run(tmp_path / 'dr', cell, s, length=length,
+                          last_step=400_000 if (cell, s) == short else 700_000)
+
+
+def test_a_recorded_run_failure_lets_its_cell_through_as_descriptive(tmp_path):
+    _all_cells(tmp_path, short=('D', 3))
+    with pytest.raises(SystemExit, match='D_seed3'):
+        _run(tmp_path, _protocol())                                      # without the entry: refused
+    (tmp_path / 'deviations.yaml').unlink()
+    _run(tmp_path, _protocol(), deviations=[_failed('D', 3)])
+    dv = json.loads((tmp_path / 'out' / 'deepracer_verdicts.json').read_text(encoding='utf-8'))
+    assert dv['verdicts']['D']['descriptive'] and dv['verdicts']['D']['n'] == 4
+    assert dv['run_failures'] == [dict(cell='D', seed=3, reason=_failed('D', 3)['reason'])]
+    h_obs = dv['hypotheses']['H_obs']
+    assert h_obs['clauses']['D escapes']['label'] == 'not testable'
+    assert h_obs['clauses']['A escapes']['label'] == 'confirmed'
+    rows = _summary(tmp_path / 'out')
+    assert rows['deepracer H_obs'] == 'inconclusive'                    # nothing refuted, D not testable
+    assert rows['deepracer H_dones'] == 'refuted'                       # does not depend on D
+
+
+def test_a_failed_run_may_have_left_no_directory(tmp_path):
+    _all_cells(tmp_path, skip=('B', 0))
+    _run(tmp_path, _protocol(), deviations=[_failed('B', 0)])
+    dv = json.loads((tmp_path / 'out' / 'deepracer_verdicts.json').read_text(encoding='utf-8'))
+    assert dv['verdicts']['B']['descriptive'] and dv['verdicts']['B']['failed_seeds'] == [0]
+
+
+def test_a_run_failed_entry_for_a_complete_run_is_refused(tmp_path):
+    _all_cells(tmp_path)
+    with pytest.raises(SystemExit, match='D_seed3.*ran to'):
+        _run(tmp_path, _protocol(), deviations=[_failed('D', 3)])
+
+
+@pytest.mark.parametrize('entry', [
+    dict(_failed('Z', 3)), dict(_failed('D', 9)), dict(_failed('D', 3), reason=''),
+    {k: v for k, v in _failed('D', 3).items() if k != 'seed'},
+])
+def test_a_run_failed_entry_needs_a_protocol_cell_seed_and_reason(tmp_path, entry):
+    _all_cells(tmp_path, short=('D', 3))
+    with pytest.raises(SystemExit, match='run failed'):
+        _run(tmp_path, _protocol(), deviations=[entry])
+
+
+def test_two_entries_for_one_run_are_refused(tmp_path):
+    _all_cells(tmp_path, short=('D', 3))
+    with pytest.raises(SystemExit, match='run failed'):
+        _run(tmp_path, _protocol(), deviations=[_failed('D', 3), _failed('D', 3)])
+
+
+def test_refusals_are_per_tier(tmp_path):
+    protocol = _protocol()
+    _write_tb(tmp_path / 'tb', 'T2v8', seeds=TB_SEEDS[:-1])             # testbed: incomplete
+    _write_bench(tmp_path / 'bench', protocol)                            # benchmarks: fine
+    _all_cells(tmp_path)                                                  # deepracer: fine
+    with pytest.raises(SystemExit, match='testbed.*T2v8'):
+        _run(tmp_path, protocol)
+    out = tmp_path / 'out'
+    assert json.loads((out / 'testbed_verdicts.json').read_text())['refused']
+    assert 'CartPole-v1' in json.loads((out / 'benchmark_verdicts.json').read_text())
+    assert 'hypotheses' in json.loads((out / 'deepracer_verdicts.json').read_text())
+    rows = _summary(out)
+    assert {rows[f'testbed {k}'] for k in ('T2', 'T3', 'T4', 'T5')} == {'refused'}
+    assert rows['deepracer H_obs'] == 'confirmed'
+    text = (out / 'summary.md').read_text(encoding='utf-8')
+    refused = text.split('## Refused tiers', 1)[1]
+    assert 'testbed' in refused and 'T2v8' in refused and 'deepracer' not in refused
+
+
+def test_a_benchmark_full_arm_with_zero_iqm_refuses_the_benchmark_tier(tmp_path):
+    protocol = _protocol()
+    _write_bench(tmp_path / 'bench', protocol, ret=lambda arm, s: 0.0 if arm == 'full' else 1.0)
+    with pytest.raises(SystemExit, match='benchmarks.*IQM'):
+        _run(tmp_path, protocol)
+    assert _summary(tmp_path / 'out')['benchmarks CartPole-v1'] == 'refused'
+
+
+# minor: C or P failing with complete data makes the hypotheses not testable, not "not yet run"
+
+def test_failed_gates_with_only_c_and_p_present_are_not_testable(tmp_path):
+    for s in DR_CELLS['seeds']:
+        _write_dr_run(tmp_path / 'dr', 'C', s, length=60)                 # C does not plateau
+        _write_dr_run(tmp_path / 'dr', 'P', s, length=60)
+    _run(tmp_path, _protocol())
+    rows = _summary(tmp_path / 'out')
+    for h in ('H_obs', 'H_reward', 'H_capacity', 'H_dones', 'none'):
+        assert rows[f'deepracer {h}'] == 'not testable'
+
+
+# I1: per-clause results in summary.md; inconclusive is a status
+
+def test_summary_lists_every_clause_with_its_label(tmp_path):
+    protocol = _protocol()
+    _write_tb(tmp_path / 'tb', 'T2v8', nd=lambda c, s: {'k1': 0.3}.get(c, 0.8) + 0.001 * s)
+    _all_cells(tmp_path)
+    _run(tmp_path, protocol)
+    text = (tmp_path / 'out' / 'summary.md').read_text(encoding='utf-8')
+    clauses = text.split('## Clauses', 1)[1]
+    for clause in ('k2 > k1', 'k3 equivalent to k2', 'D equivalent to A', 'D between C and A',
+                   'F does not escape'):
+        assert f'| {clause} |' in clauses
+    assert 'Holm step' in clauses                                        # the family members' bounds
+
+
+def test_an_underpowered_equivalence_makes_the_prediction_inconclusive(tmp_path):
+    protocol = _protocol()
+    spread = lambda c, s: {'k1': 0.3}.get(c, 0.8) + (0.15 if c == 'k3' else 0.0) * (s - 2)  # noqa: E731
+    _write_tb(tmp_path / 'tb', 'T2v8', nd=spread)
+    _run(tmp_path, protocol)
+    assert _summary(tmp_path / 'out')['testbed T2'] == 'inconclusive'
