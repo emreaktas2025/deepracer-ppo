@@ -34,6 +34,8 @@ class VecTestbed:
             raise ValueError(f"VecTestbed only implements reward='delta', got {cfg.reward!r}")
         if cfg.reward_scale <= 0:
             raise ValueError(f'reward_scale must be > 0, got {cfg.reward_scale}')
+        if not 0.0 <= cfg.inertia < 1.0:          # as dynamics.step_speed, which the gym env calls
+            raise ValueError(f'inertia must be in [0, 1), got {cfg.inertia}')
         if stack_mode not in STACK_MODES:
             raise ValueError(f'stack_mode must be one of {STACK_MODES}, got {stack_mode!r}')
         self.cfg, self.B, self.K, self.mode = cfg, n_envs, num_frames, stack_mode

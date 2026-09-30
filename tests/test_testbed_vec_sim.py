@@ -142,3 +142,10 @@ def test_vec_requires_random_tracks():
 def test_vec_requires_a_positive_reward_scale(reward_scale):
     with pytest.raises(ValueError):
         VecTestbed(_v8(reward_scale=reward_scale), 2, iter(range(2)))
+
+
+@pytest.mark.parametrize('inertia', [-0.1, 1.0, 1.5])
+def test_vec_rejects_inertia_outside_the_unit_interval(inertia):
+    # Matches dynamics.step_speed, which the gym env calls on every step.
+    with pytest.raises(ValueError, match='inertia'):
+        VecTestbed(_v8(inertia=inertia), 2, iter(range(2)))

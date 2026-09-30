@@ -106,6 +106,7 @@ def train_class_policy(cfg: TestbedConfig, cls: str, opt: OptimizerConfig, seed:
             # Scale in float64 (numpy) before the single cast to float32 -- scaling after
             # the cast double-rounds and would break that bit-exactness even for those two.
             rew = torch.tensor(rew * (opt.reward_scale / cfg.reward_scale), dtype=torch.float32)
+            # Also bootstraps on reached_end (unreachable in practice); frozen for the search, spec §0.6.
             if trunc.any():                       # time-out: bootstrap through the cap
                 with torch.no_grad():
                     v_final = agent.get_value(torch.tensor(final_obs[trunc])).reshape(-1)

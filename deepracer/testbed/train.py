@@ -150,7 +150,7 @@ def mean_crash_position(positions: list[int], terminated: list[bool]) -> float |
 
 
 def timeout_bootstrap(
-    reward: float, terminated: bool, truncated: bool, cap_mode: str, gamma: float,
+    reward: float, terminated: bool, capped: bool, cap_mode: str, gamma: float,
     final_value: Callable[[], float],
 ) -> float:
     """
@@ -159,8 +159,12 @@ def timeout_bootstrap(
     state. The return target bootstraps through it: r + gamma * V(s_final).
     The step is still marked done for GAE, so nothing is counted twice.
     cap_mode='terminal' (Revisions 1-7) returns the reward unchanged.
+
+    `capped` is the env's `info['capped']`: True only when the step cap ended
+    the episode. Reaching the end of the track also truncates, but it is a
+    true terminal (a finish) and never bootstraps.
     """
-    if cap_mode == 'timeout' and truncated and not terminated:
+    if cap_mode == 'timeout' and capped and not terminated:
         return reward + gamma * final_value()
     return reward
 
@@ -262,8 +266,8 @@ def train(
             def _final_value(obs=observation):
                 with torch.no_grad():
                     return float(agent.get_value(torch.tensor(obs, dtype=torch.float32).unsqueeze(0)).item())
-            rew_buf[step] = timeout_bootstrap(float(reward), terminated, truncated, cfg.cap_mode,
-                                              gamma, _final_value)
+            rew_buf[step] = timeout_bootstrap(float(reward), terminated, bool(info.get('capped', False)),
+                                              cfg.cap_mode, gamma, _final_value)
             done = terminated or truncated
 
             if done:
@@ -504,8 +508,8 @@ def _train_gru(
 
             def _final_value(obs=observation, hidden=next_hidden):
                 return float(agent.value_of(torch.tensor(obs, dtype=torch.float32).unsqueeze(0), hidden).item())
-            rew_buf[step] = timeout_bootstrap(float(reward), terminated, truncated, cfg.cap_mode,
-                                              gamma, _final_value)
+            rew_buf[step] = timeout_bootstrap(float(reward), terminated, bool(info.get('capped', False)),
+                                              cfg.cap_mode, gamma, _final_value)
             done = terminated or truncated
 
             if done:

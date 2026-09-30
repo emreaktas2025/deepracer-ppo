@@ -227,13 +227,16 @@ class RacingTestbedEnv(gym.Env):
         # progressing that last stretch, which is not a finish even though
         # it is also a `truncated` (not `terminated`) exit.
         finished = truncated and reached_end
+        # Only the step cap is a time-out (Revision 8 bootstraps through it);
+        # reaching the end is a true terminal even when it lands on the cap step.
+        capped = truncated and not reached_end
 
         reward = 0.0 if terminated else self._reward(x_before) * self.cfg.reward_scale
         self._return += reward
         self._distance += (0.0 if terminated else float(self._position_f - x_before))
 
         obs = self._stack.step(self._frame())
-        info: dict = {'progress_pct': self._progress_pct()}
+        info: dict = {'progress_pct': self._progress_pct(), 'capped': bool(capped)}
         if terminated or truncated:
             # `position`: the cell index the episode ended at -- required by
             # T4 (spec §0 Revision 4), which regresses mean *crash* position
