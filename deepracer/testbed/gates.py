@@ -14,6 +14,15 @@ original {12, 16}: §4.1 already requires the observation horizon to let a
 sighted agent brake from top speed to the slowest tier, which takes ~48
 cells at inertia=0.96, so 12/16 rays violated the spec's own requirement.
 52 = 48 + noise headroom; 64 is the next step up.
+
+Nested-observation dominance (spec §0.6, final-review ruling I2): the rays
+are the curvature of the next N cells and the tracks are prefix-identical
+across ray counts (tests/test_testbed_dominance.py), so a rays-64 policy can
+ignore its last 12 rays and play the best rays-52 policy. Since ceilings are
+best-found lower bounds, the rays-52 ceiling is a valid lower bound at rays 64
+as well. `dominated_ceilings` applies this to every class ceiling; gates, T5
+predictions and the reference check all use the dominated values. R^2 values
+are descriptive kNN statistics, not ceilings, and are never dominated.
 """
 from __future__ import annotations
 
@@ -34,6 +43,7 @@ SEARCH_GRID: list[dict] = [
 ]
 T5_INERTIAS: tuple[float, ...] = (0.0, 0.75, 0.96)
 T5_PRESENT_GAP, T5_ABSENT_GAP = 0.10, 0.03
+CEILING_RULE = 'nested-observation dominance (§0.6)'
 
 
 def v8_config(**overrides) -> TestbedConfig:
@@ -46,6 +56,30 @@ def v8_config(**overrides) -> TestbedConfig:
 def config_id(overrides: dict) -> str:
     return (f"sigma{overrides['speed_noise_sigma']:g}_spacing{overrides['mean_corner_spacing']:g}"
             f"_rays{overrides['num_rays']}")
+
+
+def _is_ceiling(key: str) -> bool:
+    return not key.startswith('r2')
+
+
+def dominated_ceilings(evaluated: list[tuple[dict, dict]]) -> list[dict]:
+    """Nested-observation dominance, a pure function. `evaluated` holds
+    (overrides, ceilings) pairs, one per evaluated configuration. For each
+    configuration (sigma, spacing, R) and each class ceiling it carries, the
+    dominated ceiling is the max of that class's raw ceiling over evaluated
+    configurations with the same sigma and spacing and num_rays <= R that
+    carry the class. Keys starting with 'r2' are not ceilings and pass
+    through unchanged. Returns one new dict per input, in input order."""
+    def group(ov):
+        return float(ov['speed_noise_sigma']), float(ov['mean_corner_spacing'])
+
+    out = []
+    for ov, ceilings in evaluated:
+        pool = [c for o, c in evaluated
+                if group(o) == group(ov) and int(o['num_rays']) <= int(ov['num_rays'])]
+        out.append({k: (max(c[k] for c in pool if k in c) if _is_ceiling(k) else v)
+                    for k, v in ceilings.items()})
+    return out
 
 
 def evaluate_gates(c: dict) -> dict:

@@ -126,3 +126,106 @@ def test_write_outcome_removes_the_other_verdict_file(tmp_path):
     ceiling_search._write_outcome(tmp_path, 'adopted', {'ok': True})
     assert not (tmp_path / 'ceiling_gate_blocked.json').exists()
     assert json.loads((tmp_path / 'ceiling_gate_adopted.json').read_text()) == {'ok': True}
+
+
+# ---------------------------------------------------------------------------
+# Nested-observation dominance in the search decision (spec §0.6, ruling I2).
+# Synthetic cached records only; no training runs.
+
+def _gate_rec(ceiling_search, overrides, **ceilings):
+    from testbed.ceiling import OptimizerConfig
+    c = dict(blind_k1=0.70, repeated_k4=0.71, ordered_k2=0.95, sighted_k1=0.95,
+             blind_k1_inertia0=0.97, r2_blind_k1=0.10, r2_repeated_k4=0.11)
+    c.update(ceilings)
+    cid = config_id(overrides)
+    return cid, dict(config_id=cid, overrides=overrides, ceilings=c,
+                     r2=dict(blind_k1=c['r2_blind_k1'], repeated_k4=c['r2_repeated_k4']),
+                     gates=evaluate_gates(c), reference_mean={'0.96': 300.0, '0.0': 440.0}, raw=[],
+                     provenance=ceiling_search._provenance(False, ceiling_search.N_EVAL,
+                                                           OptimizerConfig()))
+
+
+def _fake_ceilings(calls, gate_values):
+    def fake(overrides, jobs, workers, n_eval, smoke):
+        calls.append((config_id(overrides), list(jobs)))
+        best = {j: gate_values.get(j[0], 0.9) if j[1] == 0.96 else
+                (gate_values['blind_k1_inertia0'] if j == ('blind_k1', 0.0) else 0.9)
+                for j in jobs}
+        r2 = {j: 0.1 for j in jobs}
+        return best, r2, [], {j[1]: 300.0 for j in jobs}
+    return fake
+
+
+def test_search_rejects_a_rays64_raw_pass_that_dominance_fails_and_adopts_the_next(tmp_path, monkeypatch):
+    from testbed import ceiling_search
+    a = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=52)
+    b = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=64)
+    c = dict(speed_noise_sigma=0.04, mean_corner_spacing=80.0, num_rays=52)
+    monkeypatch.setattr(ceiling_search, 'SEARCH_GRID', [a, b, c])
+    raw = tmp_path / 'raw'; raw.mkdir()
+    for ov, blind in ((a, 0.769), (b, 0.746)):
+        cid, rec = _gate_rec(ceiling_search, ov, blind_k1=blind, repeated_k4=blind + 0.005)
+        (raw / f'{cid}.json').write_text(json.dumps(rec))
+    before = {p.name: p.read_bytes() for p in raw.iterdir()}
+    assert json.loads((raw / f'{config_id(b)}.json').read_text())['gates']['passed'] is True
+
+    calls = []
+    monkeypatch.setattr(ceiling_search, '_ceilings', _fake_ceilings(
+        calls, dict(blind_k1=0.70, repeated_k4=0.71, ordered_k2=0.95, sighted_k1=0.95,
+                    blind_k1_inertia0=0.97)))
+    code = ceiling_search.main(['--out', str(tmp_path), '--workers', '1'])
+    assert code == 0
+
+    # Cached A and B were reused untouched; only C's gate jobs and the extra phase ran.
+    assert {p.name: p.read_bytes() for p in raw.iterdir() if p.name in before} == before
+    assert [cid for cid, _ in calls] == [config_id(c), config_id(c)]
+
+    import csv
+    rows = list(csv.DictReader((tmp_path / 'ceiling_search.csv').open()))
+    assert [r['config_id'] for r in rows] == [config_id(a), config_id(b), config_id(c)]
+    rb = rows[1]
+    assert float(rb['blind_k1_raw']) == 0.746 and float(rb['blind_k1_dominated']) == 0.769
+    assert rb['G1'] == 'False' and rb['passed'] == 'False' and rb['passed_raw'] == 'True'
+    for cls in ('blind_k1', 'repeated_k4', 'ordered_k2', 'sighted_k1', 'blind_k1_inertia0'):
+        assert f'{cls}_raw' in rb and f'{cls}_dominated' in rb
+    assert rows[2]['passed'] == 'True'
+
+    adopted = json.loads((tmp_path / 'ceiling_gate_adopted.json').read_text())
+    assert adopted['overrides'] == c
+    assert adopted['ceiling_rule'] == 'nested-observation dominance (§0.6)'
+    assert set(adopted['raw_ceilings']) >= {'blind_k1', 'shuffled_k4', 'ordered_k3', 'ordered_k4'}
+    assert set(adopted['ceilings']) >= {'blind_k1', 'shuffled_k4', 'ordered_k3', 'ordered_k4'}
+    assert set(adopted['raw_t5_ceilings']) == set(adopted['t5_ceilings']) == {'0.0', '0.75', '0.96'}
+    assert not (tmp_path / 'ceiling_gate_blocked.json').exists()
+
+
+def test_search_blocked_records_the_rule_and_both_ceilings(tmp_path, monkeypatch):
+    from testbed import ceiling_search
+    a = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=52)
+    b = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=64)
+    monkeypatch.setattr(ceiling_search, 'SEARCH_GRID', [a, b])
+    raw = tmp_path / 'raw'; raw.mkdir()
+    for ov, blind in ((a, 0.769), (b, 0.746)):
+        cid, rec = _gate_rec(ceiling_search, ov, blind_k1=blind, repeated_k4=blind + 0.005)
+        (raw / f'{cid}.json').write_text(json.dumps(rec))
+
+    def boom(*a, **k):
+        raise AssertionError('every configuration is cached; nothing may train')
+    monkeypatch.setattr(ceiling_search, '_ceilings', boom)
+    assert ceiling_search.main(['--out', str(tmp_path), '--workers', '1']) == 1
+    blocked = json.loads((tmp_path / 'ceiling_gate_blocked.json').read_text())
+    assert blocked['ceiling_rule'] == 'nested-observation dominance (§0.6)'
+    last = blocked['evaluated'][-1]
+    assert last['blind_k1_raw'] == 0.746 and last['blind_k1_dominated'] == 0.769
+    assert last['passed'] is False and last['passed_raw'] is True
+
+
+def test_evaluate_search_rows_applies_gates_to_dominated_values_only():
+    from testbed import ceiling_search
+    a = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=52)
+    b = dict(speed_noise_sigma=0.02, mean_corner_spacing=40.0, num_rays=64)
+    _, ra = _gate_rec(ceiling_search, a, blind_k1=0.769, repeated_k4=0.774, r2_blind_k1=0.16)
+    _, rb = _gate_rec(ceiling_search, b, blind_k1=0.746, repeated_k4=0.751, r2_blind_k1=0.07)
+    rows = ceiling_search.search_rows([ra, rb])
+    assert rows[1]['G1'] is False and rows[1]['passed_raw'] is True
+    assert rows[1]['r2_blind_k1'] == 0.07                    # R^2 is never dominated
