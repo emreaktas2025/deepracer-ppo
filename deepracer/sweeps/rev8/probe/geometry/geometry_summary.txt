@@ -1,0 +1,15 @@
+{'action': 0, 'speed_cmd': 0.5, 'steer_cmd': 30.0, 'radius_m': 0.5244176679446029, 'radius_hr_m': 0.5171152826683931, 'step_dist_m': 0.037818428818433725, 'dt_s': 0.07563685763686745, 'n_points': 70}
+{'action': 1, 'speed_cmd': 0.5, 'steer_cmd': 15.0, 'radius_m': 0.7528214800662493, 'radius_hr_m': 0.7572955269313593, 'step_dist_m': 0.03772647301588978, 'dt_s': 0.07545294603177956, 'n_points': 128}
+{'action': 2, 'speed_cmd': 0.5, 'steer_cmd': 0.0, 'radius_m': None, 'radius_hr_m': None, 'step_dist_m': 0.035234222009746526, 'dt_s': 0.07046844401949305, 'n_points': 130}
+{'action': 3, 'speed_cmd': 0.5, 'steer_cmd': -15.0, 'radius_m': 0.9278605945996301, 'radius_hr_m': 0.9780271806027566, 'step_dist_m': 0.035806843623287656, 'dt_s': 0.07161368724657531, 'n_points': 104}
+{'action': 4, 'speed_cmd': 0.5, 'steer_cmd': -30.0, 'radius_m': 0.5378015083099452, 'radius_hr_m': 0.5592460913985653, 'step_dist_m': 0.03702862934491386, 'dt_s': 0.07405725868982772, 'n_points': 77}
+{'action': 5, 'speed_cmd': 0.8, 'steer_cmd': 20.0, 'radius_m': 0.7506290628934862, 'radius_hr_m': 0.7724071981368914, 'step_dist_m': 0.055189953276777025, 'dt_s': 0.06898744159597128, 'n_points': 56}
+{'action': 6, 'speed_cmd': 0.8, 'steer_cmd': 10.0, 'radius_m': 1.1711021390097733, 'radius_hr_m': 1.1870620521710133, 'step_dist_m': 0.05713450042369639, 'dt_s': 0.07141812552962049, 'n_points': 93}
+{'action': 7, 'speed_cmd': 0.8, 'steer_cmd': 0.0, 'radius_m': None, 'radius_hr_m': None, 'step_dist_m': 0.05527870621030843, 'dt_s': 0.06909838276288553, 'n_points': 122}
+{'action': 8, 'speed_cmd': 0.8, 'steer_cmd': -10.0, 'radius_m': 1.530421782405667, 'radius_hr_m': 1.5248268688988285, 'step_dist_m': 0.05304990456947156, 'dt_s': 0.06631238071183945, 'n_points': 118}
+{'action': 9, 'speed_cmd': 0.8, 'steer_cmd': -20.0, 'radius_m': 0.8528692466539612, 'radius_hr_m': 0.8288825412241294, 'step_dist_m': 0.05349783873237897, 'dt_s': 0.06687229841547371, 'n_points': 69}
+{'action': 10, 'speed_cmd': 1.2, 'steer_cmd': 10.0, 'radius_m': 1.4143528361824875, 'radius_hr_m': 1.415836415742685, 'step_dist_m': 0.08134336512469169, 'dt_s': 0.06778613760390974, 'n_points': 99}
+{'action': 11, 'speed_cmd': 1.2, 'steer_cmd': 5.0, 'radius_m': 2.506746358653268, 'radius_hr_m': 2.5193019873241753, 'step_dist_m': 0.07792325024217074, 'dt_s': 0.06493604186847562, 'n_points': 48}
+{'action': 12, 'speed_cmd': 1.2, 'steer_cmd': 0.0, 'radius_m': None, 'radius_hr_m': None, 'step_dist_m': 0.07951651945603942, 'dt_s': 0.06626376621336619, 'n_points': 106}
+{'action': 13, 'speed_cmd': 1.2, 'steer_cmd': -5.0, 'radius_m': 3.376077986033417, 'radius_hr_m': 3.344887787834216, 'step_dist_m': 0.0803731478860294, 'dt_s': 0.06697762323835783, 'n_points': 86}
+{'action': 14, 'speed_cmd': 1.2, 'steer_cmd': -10.0, 'radius_m': 1.8083071457144606, 'radius_hr_m': 1.6072571473720045, 'step_dist_m': 0.07998988337202895, 'dt_s': 0.06665823614335746, 'n_points': 106}

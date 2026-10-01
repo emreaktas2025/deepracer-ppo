@@ -7,4 +7,15 @@
 #                        run whose directory lacks manifest.json or episodes.csv must
 #                        also be moved out of the DeepRacer root, in addition to the
 #                        recorded "run failed" entry -- otherwise the tier is refused.
-[]
+- date: 2026-10-01
+  kind: input arrived
+  input: geometry_prediction
+  what: geometry prediction computed from the ICE probe by the frozen procedure (analysis/geometry_prediction.py)
+  reason: spec §0.6 registers the procedure; its probe input arrives after the freeze and before any DeepRacer cell runs
+  outcome_data_seen: false
+  source: ICE job 6031072 (deepracer/sweeps/rev8/probe/geometry/geometry.csv)
+  predicted_steps: 10.798978020014543
+  min_radius_m: 1.4143528361824975
+  step_dist_m: 0.07998988337202895
+  radius_action: 10
+  tolerance: 0.2
