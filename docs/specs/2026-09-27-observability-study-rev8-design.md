@@ -140,6 +140,7 @@ written.
 | §6 incomplete runs | refines '§6 DeepRacer decisions': short runs and cells without 5 seeds are refused | a run recorded in `deviations.yaml` as `kind: run failed` (cell, seed, reason) leaves its cell descriptive on its remaining seeds and every clause depending on it not testable; an entry for a run that finished is refused. Refusals are per tier: every tier is analysed, refused tiers are listed in `summary.md`, and the command exits 1 | one failed run, or one refused tier, blocked all analysis (final review) |
 | §3 DeepRacer runs | unstated | the analysis refuses a run whose manifest session `git_sha` is `unknown` or not a descendant of `prereg-v8`; `pace/submit.sh` (the array, not the probe) refuses unless the tag exists and HEAD descends from it | runs launched before the freeze were accepted (final review) |
 | §4.4 T5 | unstated | not testable when no inertia is predicted present or absent | T5 read "confirmed" with nothing tested (final review) |
+| §4.5 seed count | the smallest n in [10, 20] giving 80% power for a 0.10 superiority difference | **20, the cap** | the superiority-only rule gave 10 but ignores the ±0.05 equivalence predictions (T2, T3, T5), whose power at 10 is 0.48; at 20 both kinds have ≥ 0.80. The SD comes from 5 seeds, so tight sizing is fragile. Decided by the user on 2026-09-30, before the freeze, on instrument data only |
 
 ---
 
