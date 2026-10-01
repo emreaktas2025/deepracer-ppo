@@ -1,0 +1,445 @@
+benchmarks:
+  arms:
+  - full
+  - masked_k1
+  - masked_k2
+  - masked_k4
+  - masked_k4_repeated
+  - masked_k4_shuffled
+  - masked_gru
+  budget:
+    Acrobot-v1: 1000000
+    CartPole-v1: 100000
+    LunarLander-v3: 1000000
+  envs:
+    Acrobot-v1: zoo
+    CartPole-v1: zoo
+    LunarLander-v3: zoo
+  eval_episodes: 50
+  margin: 0.05
+  seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  zoo:
+    Acrobot-v1:
+      batch_size: 64
+      clip_linear: false
+      clip_range: 0.2
+      ent_coef: 0.0
+      gae_lambda: 0.94
+      gamma: 0.99
+      hidden: 64
+      learning_rate: 0.0003
+      lr_linear: false
+      max_grad_norm: 0.5
+      n_envs: 16
+      n_epochs: 4
+      n_steps: 256
+      n_timesteps: 1000000
+      normalize: true
+      vf_coef: 0.5
+    CartPole-v1:
+      batch_size: 256
+      clip_linear: true
+      clip_range: 0.2
+      ent_coef: 0.0
+      gae_lambda: 0.8
+      gamma: 0.98
+      hidden: 64
+      learning_rate: 0.001
+      lr_linear: true
+      max_grad_norm: 0.5
+      n_envs: 8
+      n_epochs: 20
+      n_steps: 32
+      n_timesteps: 100000
+      normalize: false
+      vf_coef: 0.5
+    LunarLander-v3:
+      batch_size: 64
+      clip_linear: false
+      clip_range: 0.2
+      ent_coef: 0.01
+      gae_lambda: 0.98
+      gamma: 0.999
+      hidden: 64
+      learning_rate: 0.0003
+      lr_linear: false
+      max_grad_norm: 0.5
+      n_envs: 16
+      n_epochs: 4
+      n_steps: 1024
+      n_timesteps: 1000000
+      normalize: false
+      vf_coef: 0.5
+deepracer:
+  bin_steps: 30000
+  budget: 700000
+  c_reproduce_min: 4
+  cell_escape_min: 3
+  cells:
+    A:
+      fix_dones: false
+      hash: a35d24ebe9649bba
+      num_frames: 4
+      reward: v1
+      stack_mode: ordered
+    B:
+      fix_dones: false
+      hash: 41cf62920c9575f8
+      num_frames: 1
+      reward: v2
+      stack_mode: ordered
+    C:
+      fix_dones: false
+      hash: 96896d8020342c3a
+      num_frames: 1
+      reward: v1
+      stack_mode: ordered
+    D:
+      fix_dones: false
+      hash: a19eed43b7360111
+      num_frames: 2
+      reward: v1
+      stack_mode: ordered
+    E:
+      fix_dones: false
+      hash: 3e87399a544cc70d
+      num_frames: 4
+      reward: v1
+      stack_mode: repeated
+    F:
+      fix_dones: true
+      hash: 7da0179495664479
+      num_frames: 1
+      reward: v1
+      stack_mode: ordered
+    P:
+      fix_dones: false
+      hash: ffd85b8cc0031412
+      num_frames: 4
+      reward: v2
+      stack_mode: ordered
+  d_equiv_a_margin_steps: 10.0
+  endpoint_fraction: 0.1
+  escape_primary_mean: 50
+  escape_secondary_rise: 15
+  family:
+  - A
+  - D
+  - E
+  - B
+  - F
+  geometry_procedure: analysis/geometry_prediction.py
+  geometry_tolerance: 0.2
+  min_final_step: 690000
+  plateau_band:
+  - 28
+  - 42
+  plateau_max_rise: 5
+  power:
+    ci: 0.98
+    equivalence_ci: 0.95
+    equivalence_margin_steps: 10.0
+    equivalence_mc_se:
+      x1: 0.0
+      x10: 0.015809838708854686
+      x3: 0.0
+    equivalence_n_boot: 10000
+    equivalence_note: 'P(D-A declared equivalent | true difference 0): both 95% CI
+      bounds inside ±equivalence_margin_steps, at n seeds per cell, per seed-SD bracket,
+      using the decision''s own bootstrap resample count (equivalence_n_boot); equivalence_mc_se
+      is each estimate''s Monte Carlo standard error, sqrt(p(1-p)/equivalence_sims)'
+    equivalence_power:
+      x1: 1.0
+      x10: 0.493
+      x3: 1.0
+    equivalence_sims: 1000
+    grid_step: 0.25
+    mde_steps:
+      x1: 1.2521053517561638
+      x10: 12.521053517561638
+      x3: 3.7563160552684915
+    n: 5
+    n_boot: 500
+    note: between-seed variance is not identifiable from one archived seed, so the
+      seed SD is bracketed at 1x/3x/10x of the archived within-seed noise; the MDE
+      is computed at the strictest Holm step (one-sided alpha=0.01) for the 5-member
+      family, so a non-significant comparison at any Holm step is read against these
+      bracketed values
+    power: 0.8
+    sims: 400
+    source: deepracer-v0__time_trial_wide__42__1776824375
+    window_episodes: 852
+    window_mean: 35.198356807511736
+    within_seed_sd_of_window_mean: 0.5564912674471839
+  ppo:
+    anneal_lr: true
+    clip_coef: 0.2
+    ent_coef: 0.015
+    gae_lambda: 0.95
+    gamma: 0.99
+    learning_rate: 0.0001
+    max_grad_norm: 0.5
+    minibatch_size: 128
+    num_epochs: 4
+    num_steps: 512
+    vf_coef: 0.5
+  required_seeds: 5
+  seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  significance:
+    family_alpha: 0.05
+    mde_ci: 0.98
+    method: Holm over one-sided bootstrap p-values
+  world: reInvent2019_wide
+predictions:
+  benchmarks: k=1 < full; k=2 and k=4 equivalent to full within ±0.05 normalised;
+    repeated equivalent to k=1 within ±0.05; shuffled strictly between k=1 and ordered
+    k=4
+  deepracer:
+    H_capacity: E escapes with A; D falls between C and A
+    H_dones: F escapes
+    H_obs: C plateaus; A and D escape and are equivalent; E does not escape; B shows
+      at most a small effect; F does not escape
+    H_reward: B escapes; A does not
+    geometry: cell C's IQM endpoint within ±20% of the registered procedure's predicted
+      step
+    none: no cell other than P escapes
+  operationalised:
+    D_equiv_A: D−A endpoint CI inside ±10 steps; outside the Holm family
+    H_capacity_D: stats.between(C, D, A) on per-seed endpoints; D > C is D's Holm-family
+      result, A > D a single comparison
+    H_obs_B: B does not escape (cell-level escape rule)
+    T3_baseline: k=1 is T2v8's k1 cell (same config)
+    T3_significance: Holm over one-sided bootstrap p-values, family alpha 0.025, family
+      ordered k=4, sighted, GRU vs k=1 (m=3 members); the step-down is the decision;
+      at Holm step j = 1..m, ordered from smallest p-value (j=1) to largest (j=m),
+      the one-sided level is alpha/(m − j + 1), and the member at step j reports one-sided
+      bounds at 1 − alpha/(m − j + 1)
+    benchmark_normalisation: returns divided by |IQM(full)|; refused if |IQM(full)|
+      < 1e-9
+    deepracer_significance: Holm over one-sided bootstrap p-values, family alpha 0.05,
+      family A,D,E,B,F vs C (m=5 members); the step-down is the decision; at Holm
+      step j = 1..m, ordered from smallest p-value (j=1) to largest (j=m), the one-sided
+      level is alpha/(m − j + 1), and the member at step j reports one-sided bounds
+      at 1 − alpha/(m − j + 1)
+    families: the only multiplicity families are DeepRacer A,D,E,B,F vs C and testbed
+      T3 ordered k=4, sighted, GRU vs k=1; every other prediction is an intersection-union
+      conjunction of individually tested clauses, each with the registered 95% two-sided
+      CI
+    labels: 'superiority clause: confirmed if the lower bound > 0, refuted if the
+      upper bound ≤ 0, else inconclusive; equivalence clause: confirmed if the CI
+      lies within (−m, m), refuted if it does not intersect [−m, m], else inconclusive;
+      prediction: refuted if any clause is refuted, confirmed if all are confirmed,
+      not testable if no clause is testable, else inconclusive'
+    run_failed: 'a run recorded in deviations.yaml as kind: run failed (cell, seed,
+      reason) leaves its cell descriptive on its remaining seeds; every clause depending
+      on that cell is not testable'
+  testbed:
+    T2: k=2 > k=1 (superiority); k=3 and k=4 equivalent to k=2 within ±0.05
+    T3: repeated equivalent to k=1 within ±0.05; ordered k=4, sighted and GRU each
+      > k=1; shuffled between k=1 and ordered k=4
+    T4: on crash episodes, regressing mean crash distance on corner position gives
+      a slope in [0.8, 1.2]; not testable if blind crash rate < 5% in any arm
+    T5: the (k=4 − k=1) effect is present where the ceiling gap ≥ 0.10, equivalent
+      to 0 within ±0.05 where the gap < 0.03, descriptive otherwise
+statistics:
+  ci: 0.95
+  equivalence: confirmed if the CI lies inside (-m, m); refuted if the CI does not
+    intersect [-m, m]; else inconclusive
+  multiplicity:
+    families:
+      deepracer:
+        members:
+        - A
+        - D
+        - E
+        - B
+        - F
+        one_sided_alpha: 0.05
+        versus: C
+      testbed_T3:
+        members:
+        - ordered_k4
+        - sighted_k1
+        - gru_k1
+        one_sided_alpha: 0.025
+        versus: T2v8/k1
+    method: Holm step-down over one-sided bootstrap p-values is the decision; the
+      member at Holm step i of m reports the one-sided bounds at level 1 - alpha/(m
+      - i)
+    other_predictions: 'intersection-union: every other prediction is the conjunction
+      of individually tested clauses, each at its own registered level, with no multiplicity
+      adjustment'
+    single_comparisons: 95% two-sided stratified-bootstrap percentile CI
+    testbed_power_family_size: 5
+    testbed_power_note: testbed seeds are sized at family 5, conservative relative
+      to the T3 family of 3
+  n_boot: 10000
+  prediction: refuted if any clause is refuted; confirmed if every clause is confirmed;
+    not testable if no clause is testable; else inconclusive
+  rng_seed: 0
+  superiority: confirmed if the lower bound > 0; refuted if the upper bound <= 0;
+    else inconclusive
+testbed:
+  analysis_thresholds:
+    margin: 0.05
+    t4_ci_quantiles:
+    - 0.025
+    - 0.975
+    t4_min_crash_rate: 0.05
+    t4_n_boot: 2000
+    t4_slope_band:
+    - 0.8
+    - 1.2
+    t5_absent_gap: 0.03
+    t5_present_gap: 0.1
+  budget: 1000000
+  ceiling_gate_thresholds:
+    G1_blind_max: 0.75
+    G2_k2_min: 0.9
+    G3_sighted_min: 0.9
+    G4_ceiling_tol: 0.03
+    G4_r2_tol: 0.05
+    G5_inertia0_min: 0.9
+  grids:
+    T2v8:
+      k1:
+        extra:
+          num_frames: 1
+        hash: c619a2acea16963a
+      k2:
+        extra:
+          num_frames: 2
+        hash: 6f9caeb0777dd2d1
+      k3:
+        extra:
+          num_frames: 3
+        hash: 5577bec78404c887
+      k4:
+        extra:
+          num_frames: 4
+        hash: 91a7e2572eee7fac
+    T3v8:
+      gru_k1:
+        extra:
+          num_frames: 1
+          policy: gru
+        hash: 2db373f27251d699
+      ordered_k4:
+        extra:
+          num_frames: 4
+        hash: 91a7e2572eee7fac
+      repeated_k4:
+        extra:
+          num_frames: 4
+          stack_mode: repeated
+        hash: e09be58d084a74c9
+      shuffled_k4:
+        extra:
+          num_frames: 4
+          stack_mode: shuffled
+        hash: f474bb24f42f816b
+      sighted_k1:
+        extra:
+          include_velocity: true
+          num_frames: 1
+        hash: 008f120bfa850be4
+    T4v8:
+      severe100:
+        extra:
+          first_severe_corner_at: 100
+          num_frames: 1
+        hash: 98f377c2c0caa7fc
+      severe150:
+        extra:
+          first_severe_corner_at: 150
+          num_frames: 1
+        hash: 18b2dda07ae93cc6
+      severe200:
+        extra:
+          first_severe_corner_at: 200
+          num_frames: 1
+        hash: 27a6b6da1e3f41a1
+    T5v8:
+      inertia0.0_k1:
+        extra:
+          inertia: 0.0
+          num_frames: 1
+        hash: a1f9844a3e599e8c
+      inertia0.0_k4:
+        extra:
+          inertia: 0.0
+          num_frames: 4
+        hash: a3dd442a5abf8823
+      inertia0.75_k1:
+        extra:
+          inertia: 0.75
+          num_frames: 1
+        hash: e7793eede8c99a89
+      inertia0.75_k4:
+        extra:
+          inertia: 0.75
+          num_frames: 4
+        hash: 67b502797bb9a44b
+      inertia0.96_k1:
+        extra:
+          inertia: 0.96
+          num_frames: 1
+        hash: c619a2acea16963a
+      inertia0.96_k4:
+        extra:
+          inertia: 0.96
+          num_frames: 4
+        hash: 91a7e2572eee7fac
+  margin: 0.05
+  max_class_over_reference: 1.1030287341822416
+  overrides:
+    mean_corner_spacing: 40.0
+    num_rays: 64
+    speed_noise_sigma: 0.04
+  overrides_hash: a9ddd24eb7bc6b52
+  reference_check_by_inertia:
+    '0.0': 1.1030287341822416
+    '0.75': 1.0227650436664253
+    '0.96': 0.9467018127983702
+  reference_check_ok: false
+  seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 11
+  - 12
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 18
+  - 19
+  t3_baseline: T2v8/k1
+  t5_predictions:
+    '0.0': absent
+    '0.75': present
+    '0.96': present
