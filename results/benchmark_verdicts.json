@@ -1,0 +1,239 @@
+{
+  "Acrobot-v1": {
+    "iqm_full": -78.11874498377645,
+    "scale": 78.11874498377645,
+    "normalized": {
+      "full": -0.9999999999999999,
+      "masked_gru": -1.012997811512266,
+      "masked_k1": -4.4639692645445015,
+      "masked_k2": -1.048451902043468,
+      "masked_k4": -0.9451993570718703,
+      "masked_k4_repeated": -4.270108876262582,
+      "masked_k4_shuffled": -1.290983188761343
+    },
+    "clauses": {
+      "k1 < full": {
+        "test": "superiority",
+        "diff": 3.4639692645445015,
+        "lo": 2.8210286508208844,
+        "hi": 4.388762841936069,
+        "ci": 0.95,
+        "label": "confirmed",
+        "holds": true
+      },
+      "k2 equivalent to full": {
+        "test": "equivalence",
+        "diff": -0.048451902043468054,
+        "lo": -0.06466012721559454,
+        "hi": -0.034180999134540015,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "inconclusive",
+        "holds": false
+      },
+      "k4 equivalent to full": {
+        "test": "equivalence",
+        "diff": 0.054800642928129584,
+        "lo": 0.02771091790463992,
+        "hi": 0.07345405898355618,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "inconclusive",
+        "holds": false
+      },
+      "repeated equivalent to k1": {
+        "test": "equivalence",
+        "diff": 0.19386038828191943,
+        "lo": -0.9419489552366409,
+        "hi": 1.5785687345856556,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "inconclusive",
+        "holds": false
+      },
+      "shuffled between k1 and ordered k4": {
+        "test": "between",
+        "label": "confirmed",
+        "holds": true,
+        "lo_side": {
+          "test": "superiority",
+          "diff": 3.1729860757831583,
+          "lo": 2.05456486578783,
+          "hi": 4.0584178165920815,
+          "ci": 0.95,
+          "label": "confirmed",
+          "holds": true
+        },
+        "hi_side": {
+          "test": "superiority",
+          "diff": 0.3457838316894727,
+          "lo": 0.30567172314723373,
+          "hi": 1.2104984819015365,
+          "ci": 0.95,
+          "label": "confirmed",
+          "holds": true
+        }
+      }
+    },
+    "label": "inconclusive",
+    "prediction_holds": false
+  },
+  "CartPole-v1": {
+    "iqm_full": 500.0,
+    "scale": 500.0,
+    "normalized": {
+      "full": 1.0,
+      "masked_gru": 0.7703811529625346,
+      "masked_k1": 0.09385719755970089,
+      "masked_k2": 0.8120597110535641,
+      "masked_k4": 0.7654386818495514,
+      "masked_k4_repeated": 0.09011079435410951,
+      "masked_k4_shuffled": 0.06062984859008402
+    },
+    "clauses": {
+      "k1 < full": {
+        "test": "superiority",
+        "diff": 0.9061428024402991,
+        "lo": 0.9038996800738799,
+        "hi": 0.9086871577409313,
+        "ci": 0.95,
+        "label": "confirmed",
+        "holds": true
+      },
+      "k2 equivalent to full": {
+        "test": "equivalence",
+        "diff": -0.18794028894643589,
+        "lo": -0.25536197258513604,
+        "hi": -0.1290532556688163,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "refuted",
+        "holds": false
+      },
+      "k4 equivalent to full": {
+        "test": "equivalence",
+        "diff": -0.23456131815044856,
+        "lo": -0.45874129810300734,
+        "hi": -0.07815576259489287,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "refuted",
+        "holds": false
+      },
+      "repeated equivalent to k1": {
+        "test": "equivalence",
+        "diff": -0.0037464032055913726,
+        "lo": -0.007120823448847013,
+        "hi": 0.0006006079734968646,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "confirmed",
+        "holds": true
+      },
+      "shuffled between k1 and ordered k4": {
+        "test": "between",
+        "label": "refuted",
+        "holds": false,
+        "lo_side": {
+          "test": "superiority",
+          "diff": -0.03322734896961686,
+          "lo": -0.03578175932484217,
+          "hi": -0.030165596126764435,
+          "ci": 0.95,
+          "label": "refuted",
+          "holds": false
+        },
+        "hi_side": {
+          "test": "superiority",
+          "diff": 0.7048088332594674,
+          "lo": 0.47547927501172615,
+          "hi": 0.8603591182774873,
+          "ci": 0.95,
+          "label": "confirmed",
+          "holds": true
+        }
+      }
+    },
+    "label": "refuted",
+    "prediction_holds": false
+  },
+  "LunarLander-v3": {
+    "iqm_full": 163.468998362004,
+    "scale": 163.468998362004,
+    "normalized": {
+      "full": 1.0,
+      "masked_gru": -0.31143001419403343,
+      "masked_k1": -0.31250958337318685,
+      "masked_k2": -0.22642247184050093,
+      "masked_k4": -0.053710602230801874,
+      "masked_k4_repeated": -0.23920056245478935,
+      "masked_k4_shuffled": -0.25598632514137337
+    },
+    "clauses": {
+      "k1 < full": {
+        "test": "superiority",
+        "diff": 1.3125095833731868,
+        "lo": 1.2087779690740985,
+        "hi": 1.5646471626559708,
+        "ci": 0.95,
+        "label": "confirmed",
+        "holds": true
+      },
+      "k2 equivalent to full": {
+        "test": "equivalence",
+        "diff": -1.226422471840501,
+        "lo": -1.4871513606116336,
+        "hi": -1.1219483640584105,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "refuted",
+        "holds": false
+      },
+      "k4 equivalent to full": {
+        "test": "equivalence",
+        "diff": -1.0537106022308018,
+        "lo": -1.3140169534846033,
+        "hi": -0.9519419805414522,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "refuted",
+        "holds": false
+      },
+      "repeated equivalent to k1": {
+        "test": "equivalence",
+        "diff": 0.0733090209183975,
+        "lo": 0.02187053509739199,
+        "hi": 0.10624345109776828,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "inconclusive",
+        "holds": false
+      },
+      "shuffled between k1 and ordered k4": {
+        "test": "between",
+        "label": "confirmed",
+        "holds": true,
+        "lo_side": {
+          "test": "superiority",
+          "diff": 0.05652325823181348,
+          "lo": 0.005954848240783937,
+          "hi": 0.09598332040544458,
+          "ci": 0.95,
+          "label": "confirmed",
+          "holds": true
+        },
+        "hi_side": {
+          "test": "superiority",
+          "diff": 0.2022757229105715,
+          "lo": 0.1333336676380012,
+          "hi": 0.2547807336371741,
+          "ci": 0.95,
+          "label": "confirmed",
+          "holds": true
+        }
+      }
+    },
+    "label": "refuted",
+    "prediction_holds": false
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "final_window_return": 152.5625172332908,
+  "eval_return": 253.72633978925583,
+  "episodes": 2750,
+  "provenance": {
+    "env": "LunarLander-v3",
+    "arm": "full",
+    "seed": 2,
+    "variant": "zoo",
+    "budget": 1000000,
+    "eval_episodes": 50,
+    "zoo": {
+      "learning_rate": 0.0003,
+      "lr_linear": false,
+      "batch_size": 64,
+      "clip_range": 0.2,
+      "clip_linear": false,
+      "normalize": false,
+      "vf_coef": 0.5,
+      "max_grad_norm": 0.5,
+      "hidden": 64,
+      "n_envs": 16,
+      "n_timesteps": 1000000,
+      "n_steps": 1024,
+      "gae_lambda": 0.98,
+      "gamma": 0.999,
+      "n_epochs": 4,
+      "ent_coef": 0.01
+    }
+  }
+}

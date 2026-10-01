@@ -1,0 +1,168 @@
+{
+  "T2v8": {
+    "clauses": {
+      "k2 > k1": {
+        "test": "superiority",
+        "diff": -0.003126581499911296,
+        "lo": -0.03318322097777392,
+        "hi": 0.03083101380380604,
+        "ci": 0.95,
+        "label": "inconclusive",
+        "holds": false
+      },
+      "k3 equivalent to k2": {
+        "test": "equivalence",
+        "diff": 0.046734361240020394,
+        "lo": 0.010637272310676557,
+        "hi": 0.07886725475445941,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "inconclusive",
+        "holds": false
+      },
+      "k4 equivalent to k2": {
+        "test": "equivalence",
+        "diff": 0.07191957547167116,
+        "lo": 0.043603974901967296,
+        "hi": 0.10333012547910893,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "inconclusive",
+        "holds": false
+      }
+    },
+    "label": "inconclusive",
+    "prediction_holds": false
+  },
+  "T3v8": {
+    "clauses": {
+      "repeated equivalent to k1": {
+        "test": "equivalence",
+        "diff": -0.020666231996491202,
+        "lo": -0.04082502381226147,
+        "hi": 0.0025988757403164037,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "confirmed",
+        "holds": true
+      },
+      "ordered_k4 > k1": {
+        "test": "superiority",
+        "diff": 0.06879299397175986,
+        "lo": 0.041597049485208794,
+        "hi": 0.10442122583393508,
+        "step": 0,
+        "level": 0.9916666666666667,
+        "one_sided_alpha": 0.025,
+        "p": 9.999000099990002e-05,
+        "holm": true,
+        "holds": true,
+        "label": "confirmed"
+      },
+      "sighted_k1 > k1": {
+        "test": "superiority",
+        "diff": 0.08724048084570579,
+        "lo": 0.05831210092951283,
+        "hi": 0.11784764084390562,
+        "step": 1,
+        "level": 0.9875,
+        "one_sided_alpha": 0.025,
+        "p": 9.999000099990002e-05,
+        "holm": true,
+        "holds": true,
+        "label": "confirmed"
+      },
+      "gru_k1 > k1": {
+        "test": "superiority",
+        "diff": 0.10492140377765624,
+        "lo": 0.08398683356094344,
+        "hi": 0.12995249592302047,
+        "step": 2,
+        "level": 0.975,
+        "one_sided_alpha": 0.025,
+        "p": 9.999000099990002e-05,
+        "holm": true,
+        "holds": true,
+        "label": "confirmed"
+      },
+      "shuffled between k1 and ordered k4": {
+        "test": "between",
+        "label": "inconclusive",
+        "holds": false,
+        "lo_side": {
+          "test": "superiority",
+          "diff": 0.002011766731264575,
+          "lo": -0.02060756481620681,
+          "hi": 0.027846903797881576,
+          "ci": 0.95,
+          "label": "inconclusive",
+          "holds": false
+        },
+        "hi_side": {
+          "test": "superiority",
+          "diff": 0.06678122724049529,
+          "lo": 0.047258091291268386,
+          "hi": 0.09181078631121825,
+          "ci": 0.95,
+          "label": "confirmed",
+          "holds": true
+        }
+      }
+    },
+    "label": "inconclusive",
+    "prediction_holds": false
+  },
+  "T4v8": {
+    "status": "tested",
+    "slope": 0.5523036986244363,
+    "lo": 0.5280580475362199,
+    "hi": 0.5776086675258314,
+    "clauses": {
+      "slope in [0.8, 1.2]": {
+        "test": "rule",
+        "slope": 0.5523036986244363,
+        "lo": 0.5280580475362199,
+        "hi": 0.5776086675258314,
+        "label": "refuted",
+        "holds": false
+      }
+    },
+    "label": "refuted",
+    "prediction_holds": false
+  },
+  "T5v8": {
+    "status": "tested",
+    "clauses": {
+      "inertia 0.0: k4 equivalent to k1": {
+        "test": "equivalence",
+        "diff": 0.005764851490739464,
+        "lo": -0.013093108210436216,
+        "hi": 0.024366240441157747,
+        "ci": 0.95,
+        "margin": 0.05,
+        "label": "confirmed",
+        "holds": true
+      },
+      "inertia 0.75: k4 > k1": {
+        "test": "superiority",
+        "diff": 0.21823080006532125,
+        "lo": 0.20420748513432305,
+        "hi": 0.23227821456132133,
+        "ci": 0.95,
+        "label": "confirmed",
+        "holds": true
+      },
+      "inertia 0.96: k4 > k1": {
+        "test": "superiority",
+        "diff": 0.06879299397175986,
+        "lo": 0.04688765594213849,
+        "hi": 0.09806279490173093,
+        "ci": 0.95,
+        "label": "confirmed",
+        "holds": true
+      }
+    },
+    "label": "confirmed",
+    "prediction_holds": true
+  }
+}
