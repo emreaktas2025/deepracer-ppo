@@ -1,0 +1,50 @@
+{
+  "budget": 1000000,
+  "seed": 3,
+  "overrides": {
+    "speed_noise_sigma": 0.04,
+    "mean_corner_spacing": 40.0,
+    "num_rays": 64
+  },
+  "endpoint": 0.6595796323072941,
+  "episodes": 5615,
+  "wall_clock_seconds": 282.7877719402313,
+  "provenance": {
+    "overrides": {
+      "speed_noise_sigma": 0.04,
+      "mean_corner_spacing": 40.0,
+      "num_rays": 64
+    },
+    "base_v8": {
+      "random_track": true,
+      "texture_period": 4.0,
+      "ray_scale": 0.1,
+      "reward": "delta",
+      "cap_mode": "timeout",
+      "max_episode_steps": 400,
+      "inertia": 0.96,
+      "limit_range": [
+        0.55,
+        1.15
+      ],
+      "include_velocity": false,
+      "num_frames": 1,
+      "reward_scale": 0.01
+    },
+    "budget": 1000000,
+    "seed": 3,
+    "train_hparams": {
+      "num_steps": 512,
+      "learning_rate": 0.0001,
+      "anneal_lr": true,
+      "gamma": 0.99,
+      "gae_lambda": 0.95,
+      "clip_coef": 0.2,
+      "ent_coef": 0.015,
+      "vf_coef": 0.5,
+      "max_grad_norm": 0.5,
+      "num_epochs": 4,
+      "minibatch_size": 128
+    }
+  }
+}
