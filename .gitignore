@@ -20,3 +20,6 @@ deepracer/configs/.reward_function_tt_backup.py
 # OS / tooling
 .DS_Store
 .claude/
+
+# DeepRacer Revision 8 TensorBoard logs duplicate episodes.csv; archived with the checkpoints, not in git
+deepracer/sweeps/rev8/deepracer/*/tb/

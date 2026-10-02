@@ -1,0 +1,47 @@
+{
+  "config": {
+    "obs_dim": 38464,
+    "total_timesteps": 700000,
+    "seed": 4,
+    "reward": "v1",
+    "stack_mode": "ordered",
+    "num_frames": 1,
+    "fix_dones": false,
+    "learning_rate": 0.0001,
+    "ent_coef": 0.015,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_coef": 0.2,
+    "num_steps": 512,
+    "num_epochs": 4,
+    "minibatch_size": 128,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "anneal_lr": true,
+    "racing_line_world": null
+  },
+  "config_hash": "219fbdf0b7aa34c8",
+  "sessions": [
+    {
+      "start_step": 0,
+      "last_step": 683008,
+      "sps": 10,
+      "host": "atl1-1-03-004-5-2.pace.gatech.edu",
+      "cpu": "Intel(R) Xeon(R) Gold 6226 CPU @ 2.70GHz",
+      "git_sha": "753c77d237e545be17cac2d147f1af5594976a4c",
+      "slurm_job": "6031294",
+      "started_at": "2026-10-01T16:17:43"
+    },
+    {
+      "start_step": 683008,
+      "last_step": 699904,
+      "sps": 10,
+      "host": "atl1-1-02-004-15-2.pace.gatech.edu",
+      "cpu": "Intel(R) Xeon(R) Gold 6226 CPU @ 2.70GHz",
+      "git_sha": "753c77d237e545be17cac2d147f1af5594976a4c",
+      "slurm_job": "6031294",
+      "started_at": "2026-10-02T10:13:13"
+    }
+  ],
+  "completed": true
+}

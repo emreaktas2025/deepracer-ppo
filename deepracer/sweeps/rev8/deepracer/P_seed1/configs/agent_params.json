@@ -1,0 +1,23 @@
+{
+    "action_space": [
+        {"steering_angle":  30, "speed": 0.5},
+        {"steering_angle":  15, "speed": 0.5},
+        {"steering_angle":   0, "speed": 0.5},
+        {"steering_angle": -15, "speed": 0.5},
+        {"steering_angle": -30, "speed": 0.5},
+        {"steering_angle":  20, "speed": 0.8},
+        {"steering_angle":  10, "speed": 0.8},
+        {"steering_angle":   0, "speed": 0.8},
+        {"steering_angle": -10, "speed": 0.8},
+        {"steering_angle": -20, "speed": 0.8},
+        {"steering_angle":  10, "speed": 1.2},
+        {"steering_angle":   5, "speed": 1.2},
+        {"steering_angle":   0, "speed": 1.2},
+        {"steering_angle":  -5, "speed": 1.2},
+        {"steering_angle": -10, "speed": 1.2}
+    ],
+    "sensor": ["STEREO_CAMERAS", "LIDAR"],
+    "neural_network": "DEEP_CONVOLUTIONAL_NETWORK_SHALLOW",
+    "action_space_type": "discrete",
+    "version": "4"
+}

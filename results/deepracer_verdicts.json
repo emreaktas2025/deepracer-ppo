@@ -1,0 +1,402 @@
+{
+  "verdicts": {
+    "A": {
+      "n": 5,
+      "n_escaped": 3,
+      "n_plateau": 1,
+      "escapes": true,
+      "reproduces": false,
+      "endpoints": [
+        49.83464005702067,
+        68.10731707317073,
+        31.27919463087248,
+        46.148612945838835,
+        49.721509971509974
+      ]
+    },
+    "B": {
+      "n": 5,
+      "n_escaped": 2,
+      "n_plateau": 3,
+      "escapes": false,
+      "reproduces": false,
+      "endpoints": [
+        30.71943711521548,
+        51.15615835777126,
+        48.05769230769231,
+        39.404735062006765,
+        40.25503742084053
+      ]
+    },
+    "C": {
+      "n": 5,
+      "n_escaped": 2,
+      "n_plateau": 2,
+      "escapes": false,
+      "reproduces": false,
+      "endpoints": [
+        31.73590909090909,
+        68.5984251968504,
+        41.372409709887506,
+        30.95881310894597,
+        55.79536370903277
+      ]
+    },
+    "D": {
+      "n": 5,
+      "n_escaped": 3,
+      "n_plateau": 2,
+      "escapes": true,
+      "reproduces": false,
+      "endpoints": [
+        54.06578947368421,
+        31.318385650224215,
+        61.93173758865248,
+        63.25429864253394,
+        38.3125
+      ]
+    },
+    "E": {
+      "n": 5,
+      "n_escaped": 4,
+      "n_plateau": 0,
+      "escapes": true,
+      "reproduces": false,
+      "endpoints": [
+        62.989159891598916,
+        62.01153504880213,
+        48.17711922811854,
+        58.14321398834305,
+        56.47534357316087
+      ]
+    },
+    "F": {
+      "n": 5,
+      "n_escaped": 5,
+      "n_plateau": 0,
+      "escapes": true,
+      "reproduces": false,
+      "endpoints": [
+        300.9181034482759,
+        319.73972602739724,
+        315.61538461538464,
+        298.7606837606838,
+        295.7299578059072
+      ]
+    },
+    "P": {
+      "n": 5,
+      "n_escaped": 4,
+      "n_plateau": 0,
+      "escapes": true,
+      "reproduces": false,
+      "endpoints": [
+        124.96071428571429,
+        42.387135922330096,
+        111.24960254372019,
+        129.14444444444445,
+        114.40819672131147
+      ]
+    },
+    "gates_pass": false
+  },
+  "comparisons": {
+    "family": {
+      "A": {
+        "test": "superiority",
+        "diff": 5.600360154846705,
+        "lo": -16.953449384678407,
+        "hi": 23.86171494669636,
+        "step": 3,
+        "level": 0.975,
+        "one_sided_alpha": 0.05,
+        "p": 0.32526747325267474,
+        "holm": false,
+        "holds": false,
+        "label": "inconclusive",
+        "holm_significant": false
+      },
+      "D": {
+        "test": "superiority",
+        "diff": 8.468781517502443,
+        "lo": -19.891739664486522,
+        "hi": 28.01469947738112,
+        "step": 2,
+        "level": 0.9833333333333333,
+        "one_sided_alpha": 0.05,
+        "p": 0.2813718628137186,
+        "holm": false,
+        "holds": false,
+        "label": "inconclusive",
+        "holm_significant": false
+      },
+      "E": {
+        "test": "superiority",
+        "diff": 15.908803366825566,
+        "lo": -7.8958615259924105,
+        "hi": 29.571092545993316,
+        "step": 1,
+        "level": 0.9875,
+        "one_sided_alpha": 0.05,
+        "p": 0.08489151084891511,
+        "holm": false,
+        "holds": false,
+        "label": "inconclusive",
+        "holm_significant": false
+      },
+      "B": {
+        "test": "superiority",
+        "diff": -0.39540590642992157,
+        "lo": -18.87393068883614,
+        "hi": 11.87078659354115,
+        "step": 4,
+        "level": 0.95,
+        "one_sided_alpha": 0.05,
+        "p": 0.5593440655934406,
+        "holm": false,
+        "holds": false,
+        "label": "inconclusive",
+        "holm_significant": false
+      },
+      "F": {
+        "test": "superiority",
+        "diff": 262.1301631048383,
+        "lo": 236.49670446819883,
+        "hi": 283.41686959282447,
+        "step": 0,
+        "level": 0.99,
+        "one_sided_alpha": 0.05,
+        "p": 9.999000099990002e-05,
+        "holm": true,
+        "holds": true,
+        "label": "confirmed",
+        "holm_significant": true
+      }
+    },
+    "d_equiv_a": {
+      "test": "equivalence",
+      "diff": 2.868421362655738,
+      "lo": -17.575322367233788,
+      "hi": 19.548631739245387,
+      "ci": 0.95,
+      "margin": 10.0,
+      "label": "inconclusive",
+      "holds": false
+    },
+    "d_between_c_a": {
+      "test": "between",
+      "label": "inconclusive",
+      "holds": false,
+      "lo_side": {
+        "test": "superiority",
+        "diff": 8.468781517502443,
+        "lo": -19.891739664486522,
+        "hi": 28.01469947738112,
+        "step": 2,
+        "level": 0.9833333333333333,
+        "one_sided_alpha": 0.05,
+        "p": 0.2813718628137186,
+        "holm": false,
+        "holds": false,
+        "label": "inconclusive",
+        "holm_significant": false
+      },
+      "hi_side": {
+        "test": "superiority",
+        "diff": -2.868421362655738,
+        "lo": -19.51092171074182,
+        "hi": 18.452828243225966,
+        "ci": 0.95,
+        "label": "inconclusive",
+        "holds": false
+      }
+    }
+  },
+  "hypotheses": {
+    "H_obs": {
+      "clauses": {
+        "A escapes": {
+          "test": "rule",
+          "n_escaped": 3,
+          "n": 5,
+          "holds": true,
+          "label": "descriptive"
+        },
+        "D escapes": {
+          "test": "rule",
+          "n_escaped": 3,
+          "n": 5,
+          "holds": true,
+          "label": "descriptive"
+        },
+        "D equivalent to A": {
+          "test": "equivalence",
+          "diff": 2.868421362655738,
+          "lo": -17.575322367233788,
+          "hi": 19.548631739245387,
+          "ci": 0.95,
+          "margin": 10.0,
+          "label": "descriptive",
+          "holds": false
+        },
+        "E does not escape": {
+          "test": "rule",
+          "n_escaped": 4,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        },
+        "B does not escape": {
+          "test": "rule",
+          "n_escaped": 2,
+          "n": 5,
+          "holds": true,
+          "label": "descriptive"
+        },
+        "F does not escape": {
+          "test": "rule",
+          "n_escaped": 5,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        }
+      },
+      "label": "not testable",
+      "consistent": false,
+      "predicted": "C plateaus; A,D escape and are equivalent; E, F, B do not escape"
+    },
+    "H_reward": {
+      "clauses": {
+        "B escapes": {
+          "test": "rule",
+          "n_escaped": 2,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        },
+        "A does not escape": {
+          "test": "rule",
+          "n_escaped": 3,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        }
+      },
+      "label": "not testable",
+      "consistent": false,
+      "predicted": "B escapes; A does not"
+    },
+    "H_capacity": {
+      "clauses": {
+        "E escapes": {
+          "test": "rule",
+          "n_escaped": 4,
+          "n": 5,
+          "holds": true,
+          "label": "descriptive"
+        },
+        "A escapes": {
+          "test": "rule",
+          "n_escaped": 3,
+          "n": 5,
+          "holds": true,
+          "label": "descriptive"
+        },
+        "D between C and A": {
+          "test": "between",
+          "label": "descriptive",
+          "holds": false,
+          "lo_side": {
+            "test": "superiority",
+            "diff": 8.468781517502443,
+            "lo": -19.891739664486522,
+            "hi": 28.01469947738112,
+            "step": 2,
+            "level": 0.9833333333333333,
+            "one_sided_alpha": 0.05,
+            "p": 0.2813718628137186,
+            "holm": false,
+            "holds": false,
+            "label": "inconclusive",
+            "holm_significant": false
+          },
+          "hi_side": {
+            "test": "superiority",
+            "diff": -2.868421362655738,
+            "lo": -19.51092171074182,
+            "hi": 18.452828243225966,
+            "ci": 0.95,
+            "label": "inconclusive",
+            "holds": false
+          }
+        }
+      },
+      "label": "not testable",
+      "consistent": false,
+      "predicted": "E escapes with A; D between C and A"
+    },
+    "H_dones": {
+      "clauses": {
+        "F escapes": {
+          "test": "rule",
+          "n_escaped": 5,
+          "n": 5,
+          "holds": true,
+          "label": "descriptive"
+        }
+      },
+      "label": "not testable",
+      "consistent": false,
+      "predicted": "F escapes"
+    },
+    "none": {
+      "clauses": {
+        "A does not escape": {
+          "test": "rule",
+          "n_escaped": 3,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        },
+        "D does not escape": {
+          "test": "rule",
+          "n_escaped": 3,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        },
+        "E does not escape": {
+          "test": "rule",
+          "n_escaped": 4,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        },
+        "B does not escape": {
+          "test": "rule",
+          "n_escaped": 2,
+          "n": 5,
+          "holds": true,
+          "label": "descriptive"
+        },
+        "F does not escape": {
+          "test": "rule",
+          "n_escaped": 5,
+          "n": 5,
+          "holds": false,
+          "label": "descriptive"
+        }
+      },
+      "label": "not testable",
+      "consistent": false,
+      "predicted": "no cell other than P escapes"
+    }
+  },
+  "geometry": {
+    "predicted_steps": 10.798978020014543,
+    "observed_c_iqm": 42.96789416994312,
+    "passes": false,
+    "label": "refuted",
+    "source": "geometry_prediction.json"
+  }
+}

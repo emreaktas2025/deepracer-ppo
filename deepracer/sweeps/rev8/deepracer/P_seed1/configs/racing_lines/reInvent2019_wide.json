@@ -1,0 +1,902 @@
+{
+  "track_name": "reInvent2019_wide",
+  "num_waypoints": 111,
+  "track_width_estimate": 1.0667999439383062,
+  "corner_apex_indices": [
+    32,
+    54,
+    68,
+    83,
+    103
+  ],
+  "waypoints": [
+    {
+      "idx": 0,
+      "x": 2.5612279176712036,
+      "y": 1.0617161691188812,
+      "heading": 0.0004600008656936781,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 1,
+      "x": 2.7125390768051147,
+      "y": 1.0617932081222534,
+      "heading": 0.0004855095203829608,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 2,
+      "x": 2.8638490438461304,
+      "y": 1.0618630945682526,
+      "heading": 0.0004382383050557989,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 3,
+      "x": 3.01516056060791,
+      "y": 1.0619258284568787,
+      "heading": 0.0004068223823918251,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 4,
+      "x": 3.166471004486084,
+      "y": 1.0619862079620361,
+      "heading": 0.0004042618932158112,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 5,
+      "x": 3.3177825212478638,
+      "y": 1.0620481669902802,
+      "heading": 0.00041312447400180326,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 6,
+      "x": 3.469093441963196,
+      "y": 1.0621112287044525,
+      "heading": 0.0004190346063472318,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 7,
+      "x": 3.620404005050659,
+      "y": 1.0621749758720398,
+      "heading": 0.0004196253240894313,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 8,
+      "x": 3.7717150449752808,
+      "y": 1.0622382164001465,
+      "heading": 0.00041726113537806226,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 9,
+      "x": 3.9230260848999023,
+      "y": 1.0623012483119965,
+      "heading": 0.00041667107417683874,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 10,
+      "x": 4.074336528778076,
+      "y": 1.0623643100261688,
+      "heading": 0.0004182469270476404,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 11,
+      "x": 4.225647449493408,
+      "y": 1.062427818775177,
+      "heading": 0.00041834441882255836,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 12,
+      "x": 4.376958608627319,
+      "y": 1.0624909102916718,
+      "heading": 0.00041667025349883326,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 13,
+      "x": 4.528269529342651,
+      "y": 1.0625539124011993,
+      "heading": 0.0004166705817696475,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 14,
+      "x": 4.679580450057983,
+      "y": 1.062617003917694,
+      "heading": 0.00041657210137882735,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 15,
+      "x": 4.830891370773315,
+      "y": 1.0626799762248993,
+      "heading": 0.00041657177318560015,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 16,
+      "x": 4.982202529907227,
+      "y": 1.062743067741394,
+      "heading": 0.00041686787097776936,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 17,
+      "x": 5.1335129737854,
+      "y": 1.0628061294555664,
+      "heading": 0.0004169663514461524,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 18,
+      "x": 5.2848241329193115,
+      "y": 1.0628692507743835,
+      "heading": 0.00041893530070096077,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 19,
+      "x": 5.4361350536346436,
+      "y": 1.0629329085350037,
+      "heading": 0.0004191332519600604,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 20,
+      "x": 5.587445497512817,
+      "y": 1.0629960894584656,
+      "heading": 0.0004165727577668332,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 21,
+      "x": 5.738756418228149,
+      "y": 1.0630589723587036,
+      "heading": 0.0004096787967640905,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 22,
+      "x": 5.890067100524902,
+      "y": 1.0631200671195984,
+      "heading": 0.0004234647278452359,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 23,
+      "x": 6.041378974914551,
+      "y": 1.0631871223449707,
+      "heading": 0.00039628576512245565,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 24,
+      "x": 6.192688465118409,
+      "y": 1.0632399916648865,
+      "heading": 0.024020896381465758,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 25,
+      "x": 6.343701362609863,
+      "y": 1.0704505741596222,
+      "heading": 0.1311281460414026,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 26,
+      "x": 6.491377592086792,
+      "y": 1.1026325821876526,
+      "heading": 0.30027579653762976,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 27,
+      "x": 6.631399631500244,
+      "y": 1.1595330238342285,
+      "heading": 0.47171196636669854,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 28,
+      "x": 6.759662389755249,
+      "y": 1.239490419626236,
+      "heading": 0.6431617422837593,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 29,
+      "x": 6.872404098510742,
+      "y": 1.340158611536026,
+      "heading": 0.8146250648691671,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 30,
+      "x": 6.9663121700286865,
+      "y": 1.4585869908332825,
+      "heading": 0.9861070391373504,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 31,
+      "x": 7.0386340618133545,
+      "y": 1.591302514076233,
+      "heading": 1.1576022122308272,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 32,
+      "x": 7.087244987487793,
+      "y": 1.7344160079956055,
+      "heading": 1.3291213981887127,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 33,
+      "x": 7.110714673995972,
+      "y": 1.883727490901947,
+      "heading": 1.5006451800170146,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 34,
+      "x": 7.108355522155762,
+      "y": 2.0348514914512634,
+      "heading": 1.6721633669510088,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 35,
+      "x": 7.080237865447998,
+      "y": 2.18335497379303,
+      "heading": 1.843680277583033,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 36,
+      "x": 7.027186155319214,
+      "y": 2.324881434440613,
+      "heading": 2.0151951840936286,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 37,
+      "x": 6.950757026672363,
+      "y": 2.455278992652893,
+      "heading": 2.1866887855692427,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 38,
+      "x": 6.853199481964111,
+      "y": 2.5707204341888428,
+      "heading": 2.3581679473816317,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 39,
+      "x": 6.737374544143677,
+      "y": 2.667820930480957,
+      "heading": 2.5296274832397176,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 40,
+      "x": 6.60668158531189,
+      "y": 2.743738532066345,
+      "heading": 2.701072306875465,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 41,
+      "x": 6.4649505615234375,
+      "y": 2.79624605178833,
+      "heading": 2.872513287473229,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 42,
+      "x": 6.316340923309326,
+      "y": 2.8238049745559692,
+      "heading": 3.0374673713496754,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 43,
+      "x": 6.16515588760376,
+      "y": 2.8275755643844604,
+      "heading": 3.1338602354476235,
+      "target_lane": "center",
+      "is_corner": true
+    },
+    {
+      "idx": 44,
+      "x": 6.013853549957275,
+      "y": 2.826143980026245,
+      "heading": -3.1325728553285197,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 45,
+      "x": 5.862548112869263,
+      "y": 2.824846029281616,
+      "heading": -3.1329908744775516,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 46,
+      "x": 5.711242914199829,
+      "y": 2.8235409259796143,
+      "heading": -3.132968027871886,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 47,
+      "x": 5.559937477111816,
+      "y": 2.8222360610961914,
+      "heading": -3.132971566242264,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 48,
+      "x": 5.408632516860962,
+      "y": 2.8209320306777954,
+      "heading": -3.132971172335014,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 49,
+      "x": 5.257327079772949,
+      "y": 2.819627046585083,
+      "heading": -3.1329629002833883,
+      "target_lane": "inside_left",
+      "is_corner": false
+    },
+    {
+      "idx": 50,
+      "x": 5.106022119522095,
+      "y": 2.8183205127716064,
+      "heading": 3.137710726505066,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 51,
+      "x": 4.954785585403441,
+      "y": 2.8208014965057377,
+      "heading": 3.0608749070993855,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 52,
+      "x": 4.805176496505737,
+      "y": 2.842656970024109,
+      "heading": 2.9267297280435782,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 53,
+      "x": 4.660064458847046,
+      "y": 2.8851189613342285,
+      "heading": 2.7871171054222432,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 54,
+      "x": 4.522274494171143,
+      "y": 2.947361469268799,
+      "heading": 2.6474934774256855,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 55,
+      "x": 4.394487380981445,
+      "y": 3.0281760692596436,
+      "heading": 2.507863740755204,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 56,
+      "x": 4.279191493988037,
+      "y": 3.1259889602661133,
+      "heading": 2.3699931055703582,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 57,
+      "x": 4.178215861320496,
+      "y": 3.2385599613189697,
+      "heading": 2.2776009836513342,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 58,
+      "x": 4.082781910896301,
+      "y": 3.3559800386428833,
+      "heading": 2.2541162428136414,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 59,
+      "x": 3.9871491193771362,
+      "y": 3.4732375144958496,
+      "heading": 2.2547824842974693,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 60,
+      "x": 3.89155912399292,
+      "y": 3.5905299186706543,
+      "heading": 2.254633649945307,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 61,
+      "x": 3.795961022377014,
+      "y": 3.7078161239624023,
+      "heading": 2.254662141037915,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 62,
+      "x": 3.7003644704818726,
+      "y": 3.825102925300598,
+      "heading": 2.254657345463078,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 63,
+      "x": 3.6047675609588623,
+      "y": 3.942389965057373,
+      "heading": 2.25465438195593,
+      "target_lane": "inside_left",
+      "is_corner": false
+    },
+    {
+      "idx": 64,
+      "x": 3.509171485900879,
+      "y": 4.059677600860596,
+      "heading": 2.2546524139519426,
+      "target_lane": "inside_left",
+      "is_corner": false
+    },
+    {
+      "idx": 65,
+      "x": 3.413575053215027,
+      "y": 4.176964998245239,
+      "heading": 2.254739470419715,
+      "target_lane": "inside_left",
+      "is_corner": false
+    },
+    {
+      "idx": 66,
+      "x": 3.3179585933685303,
+      "y": 4.294235944747925,
+      "heading": 2.312423901515399,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 67,
+      "x": 3.209704041481018,
+      "y": 4.399512529373169,
+      "heading": 2.481673733388574,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 68,
+      "x": 3.080839991569519,
+      "y": 4.478234052658081,
+      "heading": 2.704655772917889,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 69,
+      "x": 2.937761902809143,
+      "y": 4.526521444320679,
+      "heading": 2.9274044362547653,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 70,
+      "x": 2.787549614906311,
+      "y": 4.54203200340271,
+      "heading": 3.1037864882534634,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 71,
+      "x": 2.6362985372543335,
+      "y": 4.53792405128479,
+      "heading": -3.1137177754303846,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 72,
+      "x": 2.4850510358810425,
+      "y": 4.533597707748413,
+      "heading": -3.1126163782370657,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 73,
+      "x": 2.333804488182068,
+      "y": 4.529156446456909,
+      "heading": -3.1123055566138618,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 74,
+      "x": 2.182558536529541,
+      "y": 4.524736046791077,
+      "heading": -3.1123654070439892,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 75,
+      "x": 2.0313119888305664,
+      "y": 4.5203129053115845,
+      "heading": -3.112360687759144,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 76,
+      "x": 1.8800659775733948,
+      "y": 4.515891075134277,
+      "heading": -3.1123595007422207,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 77,
+      "x": 1.728819489479065,
+      "y": 4.5114675760269165,
+      "heading": -3.1123291759956695,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 78,
+      "x": 1.577573537826538,
+      "y": 4.507036566734314,
+      "heading": -3.0774693903425945,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 79,
+      "x": 1.4272340536117554,
+      "y": 4.492102384567261,
+      "heading": -2.9332947738060393,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 80,
+      "x": 1.2837685346603394,
+      "y": 4.4449368715286255,
+      "heading": -2.712303680022411,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 81,
+      "x": 1.1543059945106506,
+      "y": 4.367166638374329,
+      "heading": -2.4889489158232547,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 82,
+      "x": 1.045293778181076,
+      "y": 4.262650489807129,
+      "heading": -2.2655438957547966,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 83,
+      "x": 0.9621439427137375,
+      "y": 4.136576533317566,
+      "heading": -2.0421340546058806,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 84,
+      "x": 0.9089963585138321,
+      "y": 3.9952170848846436,
+      "heading": -1.8186115778250753,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 85,
+      "x": 0.8885199278593063,
+      "y": 3.8455909490585327,
+      "heading": -1.5978587026992475,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 86,
+      "x": 0.9008718729019165,
+      "y": 3.695077061653137,
+      "heading": -1.4248493879186672,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 87,
+      "x": 0.9323975145816803,
+      "y": 3.5470879077911377,
+      "heading": -1.3593666362522088,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 88,
+      "x": 0.9643792808055878,
+      "y": 3.3991949558258057,
+      "heading": -1.3586746942612058,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 89,
+      "x": 0.9961099028587341,
+      "y": 3.251248598098755,
+      "heading": -1.3592921049456366,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 90,
+      "x": 1.0279088616371155,
+      "y": 3.1033170223236084,
+      "heading": -1.3590488390071773,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 91,
+      "x": 1.05971160531044,
+      "y": 2.955385446548462,
+      "heading": -1.3590637643748333,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 92,
+      "x": 1.0915061235427856,
+      "y": 2.8074530363082886,
+      "heading": -1.3590852233960957,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 93,
+      "x": 1.1233024299144745,
+      "y": 2.6595205068588257,
+      "heading": -1.3590779887786344,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 94,
+      "x": 1.1550992131233215,
+      "y": 2.511587977409363,
+      "heading": -1.3590778502264746,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 95,
+      "x": 1.1868954598903656,
+      "y": 2.363655924797058,
+      "heading": -1.3590774786030417,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 96,
+      "x": 1.2186923325061798,
+      "y": 2.2157235145568848,
+      "heading": -1.3590785385804383,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 97,
+      "x": 1.2504883408546448,
+      "y": 2.0677910447120667,
+      "heading": -1.3590773823215294,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 98,
+      "x": 1.2822854816913605,
+      "y": 1.9198590517044067,
+      "heading": -1.3590775613820198,
+      "target_lane": "inside_left",
+      "is_corner": false
+    },
+    {
+      "idx": 99,
+      "x": 1.314081460237503,
+      "y": 1.771926462650299,
+      "heading": -1.3590118202417614,
+      "target_lane": "inside_left",
+      "is_corner": false
+    },
+    {
+      "idx": 100,
+      "x": 1.3458980917930603,
+      "y": 1.6239984631538391,
+      "heading": -1.3464520974186396,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 101,
+      "x": 1.3813803791999817,
+      "y": 1.4769955277442932,
+      "heading": -1.2283864660156967,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 102,
+      "x": 1.4467866122722626,
+      "y": 1.340961992740631,
+      "heading": -0.9983997958619228,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 103,
+      "x": 1.5436354875564575,
+      "y": 1.225185364484787,
+      "heading": -0.7499763653150722,
+      "target_lane": "inside_left",
+      "is_corner": true
+    },
+    {
+      "idx": 104,
+      "x": 1.6659749746322632,
+      "y": 1.1367765665054321,
+      "heading": -0.5015711312760229,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 105,
+      "x": 1.806297481060028,
+      "y": 1.08115616440773,
+      "heading": -0.37737789875482786,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 106,
+      "x": 1.806297481060028,
+      "y": 1.08115616440773,
+      "heading": -0.12903026342818358,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 107,
+      "x": 1.9559839963912964,
+      "y": 1.0617341697216034,
+      "heading": -0.06467177432254498,
+      "target_lane": "outside_right",
+      "is_corner": true
+    },
+    {
+      "idx": 108,
+      "x": 2.1072949171066284,
+      "y": 1.0616629421710968,
+      "heading": -0.00032419736378549405,
+      "target_lane": "outside_right",
+      "is_corner": false
+    },
+    {
+      "idx": 109,
+      "x": 2.25860595703125,
+      "y": 1.061636060476303,
+      "heading": -2.954414564167859e-05,
+      "target_lane": "center",
+      "is_corner": false
+    },
+    {
+      "idx": 110,
+      "x": 2.4099165201187134,
+      "y": 1.0616540014743805,
+      "heading": 0.00026471522601181295,
+      "target_lane": "center",
+      "is_corner": false
+    }
+  ]
+}

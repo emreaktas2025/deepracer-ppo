@@ -7,12 +7,12 @@
 | benchmarks Acrobot-v1 | inconclusive | k=1 < full; k=2 and k=4 equivalent to full within ±0.05 normalised; repeated equivalent to k=1 within ±0.05; shuffled strictly between k=1 and ordered k=4 |
 | benchmarks CartPole-v1 | refuted | k=1 < full; k=2 and k=4 equivalent to full within ±0.05 normalised; repeated equivalent to k=1 within ±0.05; shuffled strictly between k=1 and ordered k=4 |
 | benchmarks LunarLander-v3 | refuted | k=1 < full; k=2 and k=4 equivalent to full within ±0.05 normalised; repeated equivalent to k=1 within ±0.05; shuffled strictly between k=1 and ordered k=4 |
-| deepracer H_capacity | not yet run | E escapes with A; D falls between C and A |
-| deepracer H_dones | not yet run | F escapes |
-| deepracer H_obs | not yet run | C plateaus; A and D escape and are equivalent; E does not escape; B shows at most a small effect; F does not escape |
-| deepracer H_reward | not yet run | B escapes; A does not |
-| deepracer geometry | not yet run | cell C's IQM endpoint within ±20% of the registered procedure's predicted step |
-| deepracer none | not yet run | no cell other than P escapes |
+| deepracer H_capacity | not testable | E escapes with A; D falls between C and A |
+| deepracer H_dones | not testable | F escapes |
+| deepracer H_obs | not testable | C plateaus; A and D escape and are equivalent; E does not escape; B shows at most a small effect; F does not escape |
+| deepracer H_reward | not testable | B escapes; A does not |
+| deepracer geometry | refuted | cell C's IQM endpoint within ±20% of the registered procedure's predicted step |
+| deepracer none | not testable | no cell other than P escapes |
 
 ## Clauses
 
@@ -47,3 +47,21 @@ Superiority: confirmed if the lower bound > 0, refuted if the upper bound <= 0, 
 | benchmarks LunarLander-v3 | k4 equivalent to full | refuted | -1.054 | 95% CI [-1.314, -0.9519] |
 | benchmarks LunarLander-v3 | repeated equivalent to k1 | inconclusive | 0.07331 | 95% CI [0.02187, 0.1062] |
 | benchmarks LunarLander-v3 | shuffled between k1 and ordered k4 | confirmed |  | lower side confirmed 95% CI [0.005955, 0.09598]; upper side confirmed 95% CI [0.1333, 0.2548] |
+| deepracer H_obs | A escapes | descriptive | 3/5 seeds escaped |  |
+| deepracer H_obs | D escapes | descriptive | 3/5 seeds escaped |  |
+| deepracer H_obs | D equivalent to A | descriptive | 2.868 | 95% CI [-17.58, 19.55] |
+| deepracer H_obs | E does not escape | descriptive | 4/5 seeds escaped |  |
+| deepracer H_obs | B does not escape | descriptive | 2/5 seeds escaped |  |
+| deepracer H_obs | F does not escape | descriptive | 5/5 seeds escaped |  |
+| deepracer H_reward | B escapes | descriptive | 2/5 seeds escaped |  |
+| deepracer H_reward | A does not escape | descriptive | 3/5 seeds escaped |  |
+| deepracer H_capacity | E escapes | descriptive | 4/5 seeds escaped |  |
+| deepracer H_capacity | A escapes | descriptive | 3/5 seeds escaped |  |
+| deepracer H_capacity | D between C and A | descriptive |  | lower side inconclusive [-19.89, 28.01], one-sided bounds at 0.9833 (Holm step 3, p = 0.2814); upper side inconclusive 95% CI [-19.51, 18.45] |
+| deepracer H_dones | F escapes | descriptive | 5/5 seeds escaped |  |
+| deepracer none | A does not escape | descriptive | 3/5 seeds escaped |  |
+| deepracer none | D does not escape | descriptive | 3/5 seeds escaped |  |
+| deepracer none | E does not escape | descriptive | 4/5 seeds escaped |  |
+| deepracer none | B does not escape | descriptive | 2/5 seeds escaped |  |
+| deepracer none | F does not escape | descriptive | 5/5 seeds escaped |  |
+| deepracer geometry | C IQM within ±20% of the prediction | refuted | C IQM 42.97 vs predicted 10.8 |  |

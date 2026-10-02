@@ -1,0 +1,28 @@
+---
+# PPO hyper-parameters for AWS DeepRacer
+# Used for ALL race types (Time-Trial, Object-Avoidance, Head-to-Bot)
+# Change experiment_name per run; do NOT change core PPO params between race types.
+
+seed:               42
+cpu_only:           true
+environment:        deepracer-v0
+experiment_name:    time_trial      # change to: obstacle_avoidance | head_to_bot
+
+# Training schedule
+total_timesteps:    1_000_000       # defensive ceiling for v2 700k/200k/100k curriculum
+save_every:         5               # save checkpoint every N updates
+
+# PPO rollout
+num_steps:          512             # steps collected per rollout before update
+num_epochs:         4               # PPO update epochs per rollout
+minibatch_size:     128             # minibatch size within each epoch
+
+# PPO core
+learning_rate:      1.0e-4          # v2: lower LR for the larger frame-stacked network
+anneal_lr:          true            # linearly decay LR to 0
+gamma:              0.99
+gae_lambda:         0.95
+clip_coef:          0.2             # PPO clipping epsilon
+ent_coef:           0.015           # v2: dense racing-line signal needs less random exploration
+vf_coef:            0.5             # value function loss coefficient
+max_grad_norm:      0.5
