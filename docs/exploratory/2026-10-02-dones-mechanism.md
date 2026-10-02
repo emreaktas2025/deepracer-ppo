@@ -33,3 +33,9 @@ Declared expectations, stated before the runs:
 - (b) the bug's cost is at least as large as the k=1 to k=4 observability gain.
 
 The analysis reports IQM differences with 95% bootstrap CIs (analysis.stats, seed 0) and applies no significance labels. These runs are exploratory.
+
+## Clarification (committed before any E3 run, 2026-10-02)
+Expectation (b) is measured at k=1, the blind case that matches DeepRacer's C (bug) vs F (fixed):
+IQM(k1_fixed) − IQM(k1_bug) ≥ IQM(k4_fixed) − IQM(k1_fixed). The k=4 version is reported alongside as secondary.
+E1's "time to escape" is the first single 30K bin with mean length > 50. It is not the registered two-consecutive-bin escape rule, and its counts are not the verdicts' `n_escaped`.
+Sanity check after E3: the fixed arms (seeds 0-9) should reproduce T2v8 k1/k4 exactly on this machine.
