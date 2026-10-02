@@ -1,0 +1,37 @@
+# EXPLORATORY (post-hoc): E1 time to escape: the end step of the first 30K-step bin whose mean episode length exceeds 50 (empty = never within 700,000 steps).
+cell,seed,dones,escaped,escape_bin,escape_step
+C,0,archived (bug),no,,
+C,1,archived (bug),yes,10,330000
+C,2,archived (bug),no,,
+C,3,archived (bug),no,,
+C,4,archived (bug),yes,14,450000
+A,0,archived (bug),yes,17,540000
+A,1,archived (bug),yes,12,390000
+A,2,archived (bug),no,,
+A,3,archived (bug),no,,
+A,4,archived (bug),no,,
+D,0,archived (bug),yes,16,510000
+D,1,archived (bug),no,,
+D,2,archived (bug),yes,15,480000
+D,3,archived (bug),yes,13,420000
+D,4,archived (bug),no,,
+E,0,archived (bug),yes,11,360000
+E,1,archived (bug),yes,17,540000
+E,2,archived (bug),no,,
+E,3,archived (bug),yes,13,420000
+E,4,archived (bug),yes,16,510000
+B,0,archived (bug),no,,
+B,1,archived (bug),yes,15,480000
+B,2,archived (bug),yes,19,600000
+B,3,archived (bug),no,,
+B,4,archived (bug),no,,
+P,0,archived (bug),yes,11,360000
+P,1,archived (bug),no,,
+P,2,archived (bug),yes,15,480000
+P,3,archived (bug),yes,7,240000
+P,4,archived (bug),yes,14,450000
+F,0,fixed,yes,2,90000
+F,1,fixed,yes,1,60000
+F,2,fixed,yes,1,60000
+F,3,fixed,yes,1,60000
+F,4,fixed,yes,1,60000

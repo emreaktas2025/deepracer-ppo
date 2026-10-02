@@ -1,0 +1,9 @@
+# EXPLORATORY (post-hoc): E1 DeepRacer descriptives per cell over 700,000 steps. Fractions and progress are per-seed values averaged over seeds (range: min-max over seeds). Time to escape per seed, in seed order: end of the first 30K-step bin with mean episode length > 50.
+cell,dones,n_seeds,n_episodes,offtrack_frac,offtrack_min,offtrack_max,lap_or_truncation_frac,other_frac,mean_progress,offtrack_frac_first_bin,offtrack_frac_final_bin,n_escaped,escape_steps
+C,archived (bug),5,98369,0.9999199695,0.9998034076,1,5.738940808e-05,2.264108224e-05,13.64546383,1,1,2,;330000;;;450000
+A,archived (bug),5,92727,0.9999653378,0.9998712584,1,2.574831027e-05,8.913847662e-06,14.53190054,1,1,2,540000;390000;;;
+D,archived (bug),5,95100,1,1,1,0,0,14.15452298,1,1,3,510000;;480000;420000;
+E,archived (bug),5,86485,0.9999881713,0.9999408564,1,1.182872013e-05,0,15.72152924,1,1,4,360000;540000;;420000;510000
+B,archived (bug),5,93308,0.9999686919,0.9999418063,1,0,3.130812608e-05,14.01348012,1,1,2,;480000;600000;;
+P,archived (bug),5,69957,0.9558916995,0.911038961,0.9999463231,0.04410830051,0,19.36397732,0.999767712,0.7617961905,4,360000;;480000;240000;450000
+F,fixed,5,19315,0.5882540531,0.5458923513,0.6491833448,0.4115378648,0.0002080821106,55.20001576,1,0.06916636264,5,90000;60000;60000;60000;60000
