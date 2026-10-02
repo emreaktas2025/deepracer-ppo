@@ -16,6 +16,7 @@ import torch
 from torch.distributions import Categorical
 
 from src.ppo_core import PPOConfig, compute_gae, ppo_update
+from src.run_config import done_after_reset
 from testbed.env import RacingTestbedEnv, TestbedConfig
 from testbed.policy import MLPActorCritic
 from testbed.recurrent_policy import GRUActorCritic
@@ -185,9 +186,28 @@ def train(
     num_epochs: int = 4,
     minibatch_size: int = 128,
     log_dir: str | None = None,
+    archived_dones_bug: bool = False,
 ) -> TrainResult:
+    """
+    `archived_dones_bug` (exploratory E3, docs/exploratory/2026-10-02-dones-
+    mechanism.md) is off by default and deliberately not a TestbedConfig
+    field, so no frozen config hash changes. On, the MLP trainer reproduces
+    the archived DeepRacer trainer's episode-boundary handling (src/run.py):
+    after an episode ends and the env is reset, `next_done` is
+    `done_after_reset(fix_dones=False)` = 0.0, so GAE bootstraps every
+    episode end -- crash, time-out or finish alike -- with the next episode's
+    first value. The archived trainer had no time-out bootstrap, so with the
+    flag on the reward stays raw (`timeout_bootstrap` is skipped). Keeping it
+    would bootstrap a time-out twice, gamma*V(s_final) in the reward plus
+    gamma*V(s_0') through GAE, which neither trainer ever did. Off, training
+    is bit-identical to before the flag existed
+    (tests/test_testbed_dones_flag.py).
+    """
     if cfg.cap_mode not in ('terminal', 'timeout'):
         raise ValueError(f"cfg.cap_mode must be 'terminal' or 'timeout', got {cfg.cap_mode!r}")
+    if archived_dones_bug and cfg.policy != 'mlp':
+        raise ValueError('archived_dones_bug is implemented for the MLP trainer only '
+                         f'(cfg.policy={cfg.policy!r}).')
     if cfg.policy == 'gru':
         # T3's third route to velocity (spec §5.1) needs a hidden state
         # carried across the whole episode, which src/ppo_core.py's shared,
@@ -266,8 +286,11 @@ def train(
             def _final_value(obs=observation):
                 with torch.no_grad():
                     return float(agent.get_value(torch.tensor(obs, dtype=torch.float32).unsqueeze(0)).item())
-            rew_buf[step] = timeout_bootstrap(float(reward), terminated, bool(info.get('capped', False)),
-                                              cfg.cap_mode, gamma, _final_value)
+            if archived_dones_bug:
+                rew_buf[step] = float(reward)       # the archived trainer had no time-out bootstrap
+            else:
+                rew_buf[step] = timeout_bootstrap(float(reward), terminated, bool(info.get('capped', False)),
+                                                  cfg.cap_mode, gamma, _final_value)
             done = terminated or truncated
 
             if done:
@@ -293,7 +316,11 @@ def train(
                 observation, _ = env.reset()
 
             next_obs = torch.tensor(observation, dtype=torch.float32)
-            next_done = torch.tensor(1.0 if done else 0.0)
+            if archived_dones_bug:
+                # src/run.py, right after env.reset(): next_done = done_after_reset(fix_dones)
+                next_done = torch.tensor(done_after_reset(fix_dones=False) if done else 0.0)
+            else:
+                next_done = torch.tensor(1.0 if done else 0.0)
 
         with torch.no_grad():
             last_value = agent.get_value(next_obs.unsqueeze(0)).squeeze()
