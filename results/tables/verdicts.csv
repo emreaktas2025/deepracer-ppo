@@ -1,0 +1,51 @@
+tier,prediction,prediction label,clause,clause label,estimate,lo,hi,margin,interval
+testbed,T2,inconclusive,k2 > k1,inconclusive,-0.00312658,-0.0331832,0.030831,,95% two-sided
+testbed,T2,inconclusive,k3 equivalent to k2,inconclusive,0.0467344,0.0106373,0.0788673,0.05,95% two-sided
+testbed,T2,inconclusive,k4 equivalent to k2,inconclusive,0.0719196,0.043604,0.10333,0.05,95% two-sided
+testbed,T3,inconclusive,repeated equivalent to k1,confirmed,-0.0206662,-0.040825,0.00259888,0.05,95% two-sided
+testbed,T3,inconclusive,ordered_k4 > k1,confirmed,0.068793,0.041597,0.104421,,"99.17% one-sided, Holm step 1, p = 0.0001"
+testbed,T3,inconclusive,sighted_k1 > k1,confirmed,0.0872405,0.0583121,0.117848,,"98.75% one-sided, Holm step 2, p = 0.0001"
+testbed,T3,inconclusive,gru_k1 > k1,confirmed,0.104921,0.0839868,0.129952,,"97.5% one-sided, Holm step 3, p = 0.0001"
+testbed,T3,inconclusive,shuffled between k1 and ordered k4: lower side,inconclusive,0.00201177,-0.0206076,0.0278469,,95% two-sided
+testbed,T3,inconclusive,shuffled between k1 and ordered k4: upper side,confirmed,0.0667812,0.0472581,0.0918108,,95% two-sided
+testbed,T4,refuted,"slope in [0.8, 1.2]",refuted,0.552304,0.528058,0.577609,,95% bootstrap percentile
+testbed,T5,confirmed,inertia 0.0: k4 equivalent to k1,confirmed,0.00576485,-0.0130931,0.0243662,0.05,95% two-sided
+testbed,T5,confirmed,inertia 0.75: k4 > k1,confirmed,0.218231,0.204207,0.232278,,95% two-sided
+testbed,T5,confirmed,inertia 0.96: k4 > k1,confirmed,0.068793,0.0468877,0.0980628,,95% two-sided
+benchmarks,Acrobot-v1,inconclusive,k1 < full,confirmed,3.46397,2.82103,4.38876,,95% two-sided
+benchmarks,Acrobot-v1,inconclusive,k2 equivalent to full,inconclusive,-0.0484519,-0.0646601,-0.034181,0.05,95% two-sided
+benchmarks,Acrobot-v1,inconclusive,k4 equivalent to full,inconclusive,0.0548006,0.0277109,0.0734541,0.05,95% two-sided
+benchmarks,Acrobot-v1,inconclusive,repeated equivalent to k1,inconclusive,0.19386,-0.941949,1.57857,0.05,95% two-sided
+benchmarks,Acrobot-v1,inconclusive,shuffled between k1 and ordered k4: lower side,confirmed,3.17299,2.05456,4.05842,,95% two-sided
+benchmarks,Acrobot-v1,inconclusive,shuffled between k1 and ordered k4: upper side,confirmed,0.345784,0.305672,1.2105,,95% two-sided
+benchmarks,CartPole-v1,refuted,k1 < full,confirmed,0.906143,0.9039,0.908687,,95% two-sided
+benchmarks,CartPole-v1,refuted,k2 equivalent to full,refuted,-0.18794,-0.255362,-0.129053,0.05,95% two-sided
+benchmarks,CartPole-v1,refuted,k4 equivalent to full,refuted,-0.234561,-0.458741,-0.0781558,0.05,95% two-sided
+benchmarks,CartPole-v1,refuted,repeated equivalent to k1,confirmed,-0.0037464,-0.00712082,0.000600608,0.05,95% two-sided
+benchmarks,CartPole-v1,refuted,shuffled between k1 and ordered k4: lower side,refuted,-0.0332273,-0.0357818,-0.0301656,,95% two-sided
+benchmarks,CartPole-v1,refuted,shuffled between k1 and ordered k4: upper side,confirmed,0.704809,0.475479,0.860359,,95% two-sided
+benchmarks,LunarLander-v3,refuted,k1 < full,confirmed,1.31251,1.20878,1.56465,,95% two-sided
+benchmarks,LunarLander-v3,refuted,k2 equivalent to full,refuted,-1.22642,-1.48715,-1.12195,0.05,95% two-sided
+benchmarks,LunarLander-v3,refuted,k4 equivalent to full,refuted,-1.05371,-1.31402,-0.951942,0.05,95% two-sided
+benchmarks,LunarLander-v3,refuted,repeated equivalent to k1,inconclusive,0.073309,0.0218705,0.106243,0.05,95% two-sided
+benchmarks,LunarLander-v3,refuted,shuffled between k1 and ordered k4: lower side,confirmed,0.0565233,0.00595485,0.0959833,,95% two-sided
+benchmarks,LunarLander-v3,refuted,shuffled between k1 and ordered k4: upper side,confirmed,0.202276,0.133334,0.254781,,95% two-sided
+deepracer,H_obs,not testable,A escapes,descriptive,3/5 escaped,,,,cell rule
+deepracer,H_obs,not testable,D escapes,descriptive,3/5 escaped,,,,cell rule
+deepracer,H_obs,not testable,D equivalent to A,descriptive,2.86842,-17.5753,19.5486,10,95% two-sided
+deepracer,H_obs,not testable,E does not escape,descriptive,4/5 escaped,,,,cell rule
+deepracer,H_obs,not testable,B does not escape,descriptive,2/5 escaped,,,,cell rule
+deepracer,H_obs,not testable,F does not escape,descriptive,5/5 escaped,,,,cell rule
+deepracer,H_reward,not testable,B escapes,descriptive,2/5 escaped,,,,cell rule
+deepracer,H_reward,not testable,A does not escape,descriptive,3/5 escaped,,,,cell rule
+deepracer,H_capacity,not testable,E escapes,descriptive,4/5 escaped,,,,cell rule
+deepracer,H_capacity,not testable,A escapes,descriptive,3/5 escaped,,,,cell rule
+deepracer,H_capacity,not testable,D between C and A: lower side,inconclusive,8.46878,-19.8917,28.0147,,"98.33% one-sided, Holm step 3, p = 0.281"
+deepracer,H_capacity,not testable,D between C and A: upper side,inconclusive,-2.86842,-19.5109,18.4528,,95% two-sided
+deepracer,H_dones,not testable,F escapes,descriptive,5/5 escaped,,,,cell rule
+deepracer,none,not testable,A does not escape,descriptive,3/5 escaped,,,,cell rule
+deepracer,none,not testable,D does not escape,descriptive,3/5 escaped,,,,cell rule
+deepracer,none,not testable,E does not escape,descriptive,4/5 escaped,,,,cell rule
+deepracer,none,not testable,B does not escape,descriptive,2/5 escaped,,,,cell rule
+deepracer,none,not testable,F does not escape,descriptive,5/5 escaped,,,,cell rule
+deepracer,geometry,refuted,C IQM endpoint within ±20% of prediction,refuted,42.9679,,,,predicted 10.8 steps
