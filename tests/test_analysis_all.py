@@ -29,6 +29,15 @@ PPO = yaml.safe_load((ROOT / 'deepracer' / 'configs' / 'hyper_params.yaml').read
 FIXTURE_SHA = 'f' * 40            # a session git_sha the fake git treats as descending from prereg-v8
 
 
+def _no_deviations(tmp_path):
+    """An empty deviations log. These tests exercise other behaviour; the
+    real protocol/deviations.yaml records the geometry input after the freeze
+    (commit 753c77d), which would make every geometry-less fixture refuse."""
+    p = tmp_path / 'no_deviations.yaml'
+    p.write_text('[]\n', encoding='utf-8')
+    return p
+
+
 @pytest.fixture(autouse=True)
 def _fake_git(monkeypatch):
     # Every DeepRacer run's session git_sha is checked with `git merge-base
@@ -492,7 +501,7 @@ def test_summary_lists_not_yet_run_when_there_is_no_data(tmp_path):
                                                              'deepracer': {'H_obs': 'z'}}},
                  testbed_root=tmp_path / 'none', bench_root=tmp_path / 'none', deepracer_root=tmp_path / 'none',
                  geometry=tmp_path / 'none' / 'geometry_prediction.json',
-                 deviations=ROOT / 'protocol' / 'deviations.yaml')
+                 deviations=_no_deviations(tmp_path))
     text = (tmp_path / 'summary.md').read_text(encoding='utf-8')
     assert 'not yet run' in text and out['summary_rows'] >= 3
 
@@ -545,7 +554,7 @@ def test_main_end_to_end_against_a_tmp_repo(tmp_path, monkeypatch):
     empty = tmp_path / 'empty'
     assert aa.main(['--results', str(out), '--testbed-root', str(empty), '--bench-root', str(empty),
                     '--deepracer-root', str(empty), '--geometry', str(empty / 'g.json'),
-                    '--deviations', str(ROOT / 'protocol' / 'deviations.yaml')]) == 0
+                    '--deviations', str(_no_deviations(tmp_path))]) == 0
     assert (out / 'revision_audit.csv').read_text(encoding='utf-8').startswith('revision,')
     rows = _summary(out)
     assert rows and set(rows.values()) == {'not yet run'}
@@ -556,7 +565,7 @@ def test_main_end_to_end_against_a_tmp_repo(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match='protocol.yaml'):
         aa.main(['--results', str(out), '--testbed-root', str(empty), '--bench-root', str(empty),
                  '--deepracer-root', str(empty), '--geometry', str(empty / 'g.json'),
-                 '--deviations', str(ROOT / 'protocol' / 'deviations.yaml')])
+                 '--deviations', str(_no_deviations(tmp_path))])
 
 
 def test_default_data_roots_are_the_writers_own():
@@ -658,7 +667,7 @@ def test_main_refuses_outcome_data_before_the_tag(tmp_path, monkeypatch):
     (tmp_path / 'tb' / 'T2v8').mkdir(parents=True)
     with pytest.raises(SystemExit, match='prereg-v8'):
         aa.main(_main_args(tmp_path / 'out', tmp_path / 'tb', tmp_path / 'e', tmp_path / 'e',
-                           tmp_path / 'e' / 'g.json', ROOT / 'protocol' / 'deviations.yaml'))
+                           tmp_path / 'e' / 'g.json', _no_deviations(tmp_path)))
     assert not (tmp_path / 'out' / 'revision_audit.csv').exists()
 
 
@@ -667,7 +676,7 @@ def test_main_refuses_a_rebuilt_protocol_that_is_not_the_tagged_one(tmp_path, mo
     tagged = (repo / 'protocol' / 'protocol.yaml').read_bytes()
     monkeypatch.setattr(aa.subprocess, 'run', _git(shown=tagged))
     e = tmp_path / 'e'
-    args = _main_args(tmp_path / 'out', e, e, e, e / 'g.json', ROOT / 'protocol' / 'deviations.yaml')
+    args = _main_args(tmp_path / 'out', e, e, e, e / 'g.json', _no_deviations(tmp_path))
     assert aa.main(args) == 0
     # A post-freeze edit to an input plus a rebuild passes --check but not the tag.
     cells = yaml.safe_load((repo / 'pace' / 'cells.yaml').read_text())
@@ -688,7 +697,7 @@ def test_main_runs_every_tier_and_exits_1_when_a_tier_is_refused(tmp_path, monke
     (tmp_path / 'tb' / 'T2v8').mkdir(parents=True)            # present, incomplete
     e = tmp_path / 'e'
     assert aa.main(_main_args(tmp_path / 'out', tmp_path / 'tb', e, e, e / 'g.json',
-                              ROOT / 'protocol' / 'deviations.yaml')) == 1
+                              _no_deviations(tmp_path))) == 1
     assert (tmp_path / 'out' / 'revision_audit.csv').exists()
     text = (tmp_path / 'out' / 'summary.md').read_text(encoding='utf-8')
     assert '## Refused tiers' in text and 'T2v8' in text

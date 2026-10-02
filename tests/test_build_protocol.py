@@ -335,8 +335,14 @@ def test_predictions_yaml_has_verbatim_keys_and_operationalised():
     assert 'run failed' in ops['run_failed'] and '|IQM(full)|' in ops['benchmark_normalisation']
 
 
-def test_deviations_yaml_is_an_empty_list():
-    assert yaml.safe_load((ROOT / 'protocol' / 'deviations.yaml').read_text()) == []
+def test_deviations_yaml_entries_are_well_formed():
+    # Empty at the freeze; after it, only logged entries of a kind analysis/all.py
+    # acts on, each with its date, reason and outcome_data_seen flag.
+    entries = yaml.safe_load((ROOT / 'protocol' / 'deviations.yaml').read_text(encoding='utf-8'))
+    assert isinstance(entries, list)
+    for e in entries:
+        assert e['kind'] in ('input arrived', 'run failed')
+        assert {'date', 'what', 'reason', 'outcome_data_seen'} <= set(e)
 
 
 def test_significance_text_family_alpha_and_size_match_the_registered_constants():
