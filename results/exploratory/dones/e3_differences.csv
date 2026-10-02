@@ -1,0 +1,7 @@
+# EXPLORATORY (post-hoc): E3 declared differences of IQM normalised distance with 95% stratified-bootstrap percentile CIs (RNG seed 0, a fresh generator per row). (a) the bug lowers the score at k=1 and k=4; (b) the bug's cost, IQM(fixed) - IQM(bug), is at least the k=1 to k=4 observability gain. Estimates and intervals only; no test or label is applied.
+contrast,declared_expectation,expected_direction,arms,estimate,ci_lo,ci_hi
+"bug - fixed, k=1",(a),< 0,k1_bug k1_fixed,-0.3014999263,-0.325680847,-0.2718516647
+"bug - fixed, k=4",(a),< 0,k4_bug k4_fixed,-0.3613621367,-0.3922205316,-0.3246318832
+"observability gain (k=4 - k=1, fixed)",(b) reference,,k4_fixed k1_fixed,0.08143550574,0.03779178523,0.1231825742
+bug cost at k=1 - observability gain,(b),>= 0,k1_fixed k1_bug k4_fixed,0.2200644205,0.1537477933,0.2819793747
+bug cost at k=4 - observability gain,(b),>= 0,k4_fixed k4_bug k1_fixed,0.279926631,0.249300904,0.3055680239

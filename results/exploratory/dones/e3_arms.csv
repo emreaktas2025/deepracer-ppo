@@ -1,0 +1,6 @@
+# EXPLORATORY (post-hoc): E3 testbed replication: IQM normalised distance (fraction of reference) per arm with its 95% stratified-bootstrap percentile CI (analysis.stats, RNG seed 0), adopted Revision 8 configuration, 1,000,000 steps.
+arm,k,archived_dones_bug,n,iqm,ci_lo,ci_hi
+k1_fixed,1,no,10,0.6294884023,0.6000265936,0.6522880481
+k1_bug,1,yes,10,0.327988476,0.3199108635,0.3321167858
+k4_fixed,4,no,10,0.710923908,0.6745106647,0.7395815256
+k4_bug,4,yes,10,0.3495617713,0.337833695,0.3593382326
