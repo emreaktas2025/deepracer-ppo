@@ -362,3 +362,4 @@ docs/            design, phase plans, findings, the exploratory plan and report
 - **Compute.** The DeepRacer runs used Georgia Tech's PACE cluster. The testbed and benchmark
   tiers ran locally on an Apple M2 Pro.
 - **Paper.** A write-up of the study is in progress.
+- **License.** [MIT](LICENSE).
