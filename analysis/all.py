@@ -226,6 +226,27 @@ def check_deepracer_run(cell: str, manifest: dict, protocol: dict, *, world) -> 
     return seed
 
 
+COMMIT_MAP = REPO / 'protocol' / 'commit-map.tsv'
+
+
+def _resolve_commit(sha: str, commit_map: Path | None = None) -> str:
+    """The run manifests are raw records and keep the commit id they were written
+    with, from the original history. This repository's history is a filtered copy
+    of that one (same commits in the same order, third-party files removed), so an
+    id listed in protocol/commit-map.tsv (old id, new id) is translated before the
+    ancestry check. Any other id is returned unchanged and checked as it is."""
+    path = COMMIT_MAP if commit_map is None else commit_map
+    if not path.exists():
+        return sha
+    for line in path.read_text(encoding='utf-8').splitlines():
+        if line.startswith('#') or not line.strip():
+            continue
+        old, new = line.split()
+        if old == sha and set(new) != {'0'}:
+            return new
+    return sha
+
+
 def _check_sessions_descend_from_freeze(name: str, manifest: dict) -> None:
     """Every session (src.run_record.start_session) recorded the commit it ran
     at; each must be a known descendant of prereg-v8 -- a run launched before
@@ -241,8 +262,8 @@ def _check_sessions_descend_from_freeze(name: str, manifest: dict) -> None:
         if not re.fullmatch(r'[0-9a-f]{40}', sha):
             _refuse(f'{name}: session {i} records git_sha {sha!r}, which is not a 40-character lowercase '
                     'hex commit id, so it is refused before any git ancestry check')
-        anc = subprocess.run(['git', 'merge-base', '--is-ancestor', PREREG_TAG, sha], capture_output=True,
-                             text=True, cwd=Path(bp.REPO))
+        anc = subprocess.run(['git', 'merge-base', '--is-ancestor', PREREG_TAG, _resolve_commit(sha)],
+                             capture_output=True, text=True, cwd=Path(bp.REPO))
         if anc.returncode != 0:
             _refuse(f'{name}: session {i} ran at {sha}, which is not a known descendant of {PREREG_TAG} '
                     '(launched before the freeze, or a commit this repository does not have)')

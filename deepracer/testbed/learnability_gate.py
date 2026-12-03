@@ -24,7 +24,7 @@ would invalidate the cache on every commit) matches this run's. A stale or
 foreign cache entry (e.g. left over from a run against a since-changed
 adopted configuration) is refused rather than silently reused, since
 silently trusting it could mix a seed's result from the wrong configuration
-into the mean (mirrors ceiling_search.py's provenance check, fd7e8dd).
+into the mean (mirrors ceiling_search.py's provenance check, 65b456c).
 
     python deepracer/testbed/learnability_gate.py [--workers 5]
 """

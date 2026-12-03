@@ -1,20 +1,24 @@
 # DONE_STATE — DeepRacer PPO
 
-> **Done-state version:** 5 · **Last synchronized:** 2026-10-01
+> **Done-state version:** 6 · **Last synchronized:** 2026-12-02
 > **Plan of record:** `docs/specs/2026-09-27-observability-study-rev8-design.md` (superpowers - external, read-only;
 > its §0.6 amendment table is the most current design record), with phase plans
 > `docs/plans/2026-09-27-rev8-plan1-deepracer-pace.md`, `2026-09-28-rev8-plan2-testbed.md`,
 > `2026-09-29-rev8-plan3-benchmarks.md` and `2026-09-29-rev8-plan4-protocol-analysis.md` (all four executed;
-> rulings in `.superpowers/sdd/*/progress.md`). Frozen as `protocol/` at tag `prereg-v8` (commit `88978d6`, 2026-10-01).
+> rulings in `.superpowers/sdd/*/progress.md`). Frozen as `protocol/` at tag `prereg-v8` (commit `de2fe3b`, 2026-10-01);
+> outcomes analysed at tag `results-v8` (commit `4241748`, 2026-10-02). The post-hoc follow-up is declared in
+> `docs/exploratory/2026-10-02-dones-mechanism.md` (external, read-only).
 > Supersedes Revisions 1-7 (`docs/specs/2026-09-08-observability-plateau-study-design.md`, kept as the record).
-> `README.md` carries the completed Part I/II results and the reward correction.
+> **Plan divergence:** no plan of record covers the preprint or the repository's final presentation; §11 and §16
+> describe them from the spec's one-line intent and the author's stated goal (Assumptions).
 
 <!-- done-state-sync
 docs/specs/2026-09-27-observability-study-rev8-design.md 4d08591285816e73
-docs/plans/2026-09-27-rev8-plan1-deepracer-pace.md 584b6de0d8aa1cb7
-docs/plans/2026-09-28-rev8-plan2-testbed.md b539404d5daee9fe
-docs/plans/2026-09-29-rev8-plan3-benchmarks.md b5dabbd3f848736f
-docs/plans/2026-09-29-rev8-plan4-protocol-analysis.md 9cb6481cba5bdc95
+docs/plans/2026-09-27-rev8-plan1-deepracer-pace.md ff63c8d66d6f2b2f
+docs/plans/2026-09-28-rev8-plan2-testbed.md c55a58fdc851d41e
+docs/plans/2026-09-29-rev8-plan3-benchmarks.md b79f01e219ca9b74
+docs/plans/2026-09-29-rev8-plan4-protocol-analysis.md bd908218d7f8e754
+docs/exploratory/2026-10-02-dones-mechanism.md dfb3c4d9ff4a1ab6
 -->
 
 **Evidence tags.** `[observed]` = measured in this repository, source named. `[expected]` =
@@ -30,29 +34,58 @@ A vision-based reinforcement-learning agent — PPO trained end to end from ster
 LIDAR in the AWS DeepRacer simulator — that plateaued, was "fixed", and whose fix came with a
 causal explanation that turns out to be false.
 
-The finished project is **an arXiv preprint and its reproducible artifact**, arguing one
-thing:
+The finished project is **a preprint in arXiv format and its reproducible artifact**, arguing
+one thing:
 
 > When a change fixes a problem, the fix working is not evidence that the explanation
 > attached to it was right. A confident, plausible, self-published causal diagnosis can be
 > wrong, and there is a cheap protocol that catches this class of error before expensive
 > experiments are built on top of it.
 
-The DeepRacer plateau is the case study. The substantive answer underneath it is that the
-plateau was a **partial-observability failure** — the agent chose among discrete speed tiers
-while structurally unable to observe its own speed — and that the reward rewrite credited
-with the recovery was largely incidental `[hypothesis]`. Three rival explanations are tested
-against it on equal footing: the reward, network capacity, and a sign-flipping `dones` bug in
-the DeepRacer training loop (§8).
+The DeepRacer plateau is the case study, and the study ends up demonstrating its own claim
+twice. The report's reward diagnosis was refuted analytically (§7). Its replacement — the
+author's pre-registered hypothesis that the plateau was a **partial-observability failure**,
+an agent choosing among discrete speed tiers while structurally unable to observe its own
+speed — was then tested on equal footing against three rivals: the reward, network capacity,
+and a sign-flipping `dones` bug in the DeepRacer training loop (§8). It was not supported
+where it was meant to be confirmed:
 
-The artifact is produced first and the paper second: the plan of record covers producing every
-result, and writing the preprint begins only once all results exist.
+- **DeepRacer.** The control cell reproduced the plateau in 2 of 5 seeds against the 4
+  required `[observed]` (`results/deepracer_verdicts.json`), so under the registered rule every
+  DeepRacer hypothesis is *not testable* and every cell is descriptive. Descriptively, the one
+  cell that fixes the `dones` bug escaped in 5 of 5 seeds and ended at an IQM episode length of
+  305.1 steps and 95.6% lap progress, against 43.0 steps and 17.1% for the control; the
+  frame-stacking cells ended at 48.6-58.9 steps, the repeated-frame capacity control highest
+  among them `[observed]` (`results/tables/deepracer_cells.csv`).
+- **Testbed.** Where the mechanism is controlled, hidden velocity does cost performance and the
+  cost tracks the computed ceiling gap as registered (T5 confirmed), but the effect is modest —
+  ordered k=4 over blind k=1 is +0.069 of the reference at the production inertia `[observed]`
+  (`results/summary.md`) — and the predicted step at k=2 did not appear.
+- **Benchmarks.** Removing velocity hurts in all three environments; frame stacking restores
+  full performance within the registered margin in none of them `[observed]`
+  (`results/summary.md`).
+- **Exploratory follow-up** (post-hoc, declared before its data). Reintroducing the archived
+  `dones` bug into the testbed costs 0.30 of the reference at k=1, against an observability
+  gain of 0.08 `[observed]` (`results/exploratory/dones/e3_differences.csv`).
 
-The project began as an earlier DeepRacer project. The original project results are now **background**, not
-evidence (§12).
+So the substantive answer is in three parts: the reward explanation was wrong; the
+observability explanation names a real but secondary mechanism; and the factor that dominates
+every measurement is a one-line error in how the advantage estimator treats episode
+boundaries — found by accident while building the testbed, registered as the last of four
+hypotheses, and supported by descriptive and exploratory evidence only. The preprint states it
+with exactly that strength (§13).
+
+The artifact was produced first and the paper second: the plan of record covers producing every
+result, and the preprint is written from the results as they stand.
+
+The project grew out of an earlier DeepRacer agent of the author's. That agent's results are now
+**background**, not evidence (§12).
 
 The audience is a reader of the preprint: someone who has written a plausible post-hoc
-diagnosis of their own and has not tested it.
+diagnosis of their own and has not tested it. It is also the author's portfolio piece on deep
+reinforcement learning, so the same reader should come away able to see PPO and GAE handled at
+the level of the episode boundary, partial observability treated as a testable claim, and
+few-seed RL statistics done honestly.
 
 ## 2. Problem and motivation
 
@@ -64,7 +97,7 @@ carrying too much speed into a corner.
 
 **The transfer problem.** Time-Trial, Object-Avoidance and Head-to-Bot share dynamics but not
 objectives. Does a Time-Trial policy warm-start the others, or does fine-tuning destroy what
-it learned? Answered descriptively in the original project; retained as background.
+it learned? Answered descriptively by the earlier agent; retained as background.
 
 **The diagnosis problem, which is the paper.** v1 training plateaued at ~12.7% progress with
 episodes pinned near 34 steps. The original report attributed this to reward
@@ -83,7 +116,7 @@ right.*
                    applies it, never a copy
    protocol.yaml   every cell, seed, budget, endpoint, threshold, prediction,
                    statistics rule and PPO hyperparameter; a config hash per
-                   cell · frozen and tagged `prereg-v8` (88978d6) after the gates
+                   cell · frozen and tagged `prereg-v8` (de2fe3b) after the gates
                    passed and before any outcome run
    predictions.yaml  the spec's prediction strings verbatim, plus an
                    `operationalised` section stating what the code tests
@@ -169,9 +202,14 @@ right.*
             an intersection-union conjunction; each clause and prediction
             labelled confirmed / refuted / inconclusive / not testable;
             refused tiers listed in summary.md, exit 1
+   python -m analysis.figures  → results/figures/ and results/tables/, the
+            paper's figures and TeX tables
+   python -m analysis.exploratory_dones  → results/exploratory/dones/, the
+            post-hoc E1-E3; every output labelled EXPLORATORY, no verdict applied
                      │
                      ▼
-   preprint (written after all results exist)
+   preprint  docs/paper/  (LaTeX, arXiv format; written after all results exist;
+            its figures and tables are the files in results/)
 ```
 
 The three-tier structure is the design's central decision. DeepRacer gives roughly five runs a
@@ -197,7 +235,7 @@ hypotheses are discovered.
 | Compute | PACE ICE (GT instructional cluster) for DeepRacer; local CPU for testbed and benchmarks | free, native x86, seeds run in parallel |
 | Scheduling | SLURM job arrays over a committed manifest, requeue plus SIGUSR1 checkpoint | ICE walltime is shorter than a 700K-step cell |
 | Config | per-run CLI flags and `DR_*` environment variables; `configs/hyper_params.yaml`; `reward_function_v1.py` / `reward_function.py` selected per process | concurrent jobs on one node must never share a mutable file |
-| Protocol | `protocol/protocol.yaml` (generated by `protocol/build_protocol.py`), `predictions.yaml`, `deviations.yaml`, `revision_classification.yaml`; annotated git tag `prereg-v8` on `88978d6`, pushed to `origin` | predictions, budgets and decision rules fixed in machine-readable form before any outcome run, reproducible rather than hand-edited |
+| Protocol | `protocol/protocol.yaml` (generated by `protocol/build_protocol.py`), `predictions.yaml`, `deviations.yaml`, `revision_classification.yaml`; annotated git tag `prereg-v8` on `de2fe3b`, pushed to `origin` | predictions, budgets and decision rules fixed in machine-readable form before any outcome run, reproducible rather than hand-edited |
 | Racing lines | precomputed apex/inside/outside waypoint labels | `scripts/compute_racing_lines.py`; not read during Revision 8 training (WORLD_NAME unset, §8) |
 | Statistics | `analysis/stats.py`: IQM, stratified-bootstrap CIs, one-sided bootstrap p-values, Holm step-down, superiority/equivalence/between decisions with three-way labels, power and equivalence-power simulations | few-seed RL comparisons; Agarwal et al., NeurIPS 2021 |
 | Logging | `episodes.csv` + `manifest.json` per run (analysis reads only these); TensorBoard for inspection | |
@@ -256,6 +294,10 @@ deepracer/
                        rev8/bench_gate/   gate raw outputs (instrument data)
                        T2v8/ T3v8/ T4v8/ T5v8/ · rev8/bench/   post-freeze outcome
                        records, read only by analysis.all
+                       rev8/probe/geometry/  the ICE probe's pose log and per-action fits
+                       rev8/deepracer/<cell>_seed<n>/  episodes.csv + manifest.json for
+                       the 35 ICE runs (TensorBoard logs and checkpoints not in git)
+                       exploratory/dones/  the 40 post-hoc E3 records
   part1_train.py       curriculum: wide → track → Vegas
   part2_train.py       warm-start + reward swap + fine-tune
   evaluations/ plots/ demos/ checkpoints/ runs/ logs/
@@ -265,11 +307,12 @@ pace/                  build_sif.sh · jobenv.py (ports, instance) · prepare_co
                        probe_geometry.py · run_geometry_probe.sh · probe.sbatch ·
                        submit_probe.sh
 protocol/              build_protocol.py · protocol.yaml · predictions.yaml ·
-                       deviations.yaml · revision_classification.yaml
+                       deviations.yaml · revision_classification.yaml · commit-map.tsv
 results/               generated only: ceiling_search.csv · ceiling_gate_adopted.json ·
                        learnability_gate.json · testbed_power.json · benchmark_gate.json ·
                        deepracer_power.json · revision_audit.csv · summary.md · per-tier
-                       verdict files, tables and figures
+                       verdict files · geometry_prediction.json · figures/ (PDF + PNG) ·
+                       tables/ (CSV + TeX) · exploratory/dones/ (labelled post-hoc)
 analysis/
   all.py                       one command: raw run files → results/, with refusals
   stats.py                     estimators and decision rules, defined once
@@ -281,6 +324,8 @@ analysis/
   deepracer_power.py           MDE and D−A equivalence power at n=5
   geometry_prediction.py       the registered plateau-step procedure
   revision_audit.py            results/revision_audit.csv from git history
+  figures.py                   every paper figure and table from the verdict files
+  exploratory_dones.py         post-hoc E1/E2/E3 (e1, e2, e3-run, e3-analyse)
   phase0_reward_analysis.py    behaviour ranking; no simulator, <1s
   phase1_plateau_telemetry.py  binned episode-length / progress trajectories
   phase2a_geometry_check.py    zero-compute curvature check (reported, §12)
@@ -292,8 +337,12 @@ docs/
   specs/2026-08-29-plateau-ablation-design.md           superseded, kept intact
   plans/2026-09-2*-rev8-plan{1-4}-*.md                  the four phase plans
   findings/2026-09-08-testbed-validity.md               C1-C3, I3, F4
+  exploratory/2026-10-02-dones-mechanism.md             the post-hoc plan, committed
+                                                        before its data; -report.md
+                                                        beside it
   paper/                                                preprint source and figures
-  report.pdf · slides.pptx · demo-video.mp4             original write-up
+  simulator-harness.md                                  what the DeepRacer tier needs that
+                                                        is not in the repository
 tests/                 one file per module (repo root), fast suite runs without the
                        simulator; fixtures/ holds the Revision 1-7 golden trajectories
 ```
@@ -312,8 +361,9 @@ the simulator container runs under Apptainer without emulation; the SIF is built
 cap, not cost. Jobs are CPU-only, so ICE's GPU caps do not apply. The testbed and benchmark
 tiers, the ceiling search and every gate run locally on CPU (Apple M2 Pro, 12 cores, the
 `deepracer` conda env) as detached background processes; the post-freeze testbed and benchmark
-grids were launched there on 2026-10-01, ahead of the ICE maintenance window, while the ICE
-tier waits for the probe.
+grids ran there from 2026-10-01, and the 35-run ICE array ran on 2026-10-01 and 10-02, ahead of
+the maintenance window `[observed]` (session `started_at` in
+`deepracer/sweeps/rev8/deepracer/*/manifest.json`).
 
 Three consequences shape the infrastructure:
 
@@ -322,9 +372,9 @@ Three consequences shape the infrastructure:
   `episodes.csv` drops any rows past the checkpoint's global step on resume so replayed steps
   are not double-counted. The resume guard **refuses** a changed reward, stack mode, frame
   count, dones mode, seed or budget, and refuses checkpoints written before Revision 8.
-- **Seeds are the parallel axis,** so every job needs its own ports. The original project harness
-  derived one port from `hash($USER)` (`packages/deepracer_gym/envs/deepracer_gym.py:28` and
-  `scripts/start_deepracer.sh`) `[observed]`, so concurrent jobs from one account collided. The
+- **Seeds are the parallel axis,** so every job needs its own ports. The simulator harness
+  as first used derived one port from `hash($USER)` `[observed]` (harness source, not in this
+  repository; `pace/jobenv.py` docstring), so concurrent jobs from one account collided. The
   finished system derives the gym, Gazebo and ROS ports from `SLURM_JOB_ID` and
   `SLURM_ARRAY_TASK_ID`, with a unique Apptainer instance name, overlay directory and
   read-only `configs/` copy per job.
@@ -335,12 +385,16 @@ Three consequences shape the infrastructure:
   are exempt), and the analysis independently refuses any DeepRacer session whose manifest
   `git_sha` is `unknown` or not a descendant of the tag.
 
-Native ICE throughput is **unmeasured** `[assumption]`; the local Mac under Rosetta measured
-4–5 SPS `[observed]` (2026-08-29 design, Infrastructure). The ICE probe — 2,000 steps of cell C
-recording steps/s, CPU model, simulator restarts and per-step pose — measures it, and must run
-before the 2026-10-05 → 10-08 maintenance window.
+Native ICE throughput is **10-11 steps/s per run** on Xeon Gold 6226 nodes `[observed]` (`sps`
+and `cpu` in every session of `deepracer/sweeps/rev8/deepracer/*/manifest.json`), against
+4–5 SPS on the local Mac under Rosetta `[observed]` (2026-08-29 design, Infrastructure) — about
+19 hours for a 700K-step cell `[theoretical]` (700,000 ÷ 10 steps/s). Each run took one or two
+walltime sessions, 65 sessions across the 35 runs, and every run completed `[observed]` (same
+manifests). The ICE probe — 2,000 steps of cell C recording steps/s, CPU model, simulator
+restarts and per-step pose — ran as ICE job 6031072 before the array `[observed]`
+(`protocol/deviations.yaml`).
 
-**Platform confound, and how it is handled.** Archived original project runs were on PACE CPU; some
+**Platform confound, and how it is handled.** Archived runs of the earlier agent were on PACE CPU; some
 2026 sessions ran on Mac/MPS. Rather than chase parity, cells C and P are **in-experiment
 controls**: all cells share hardware, resources and seeds within this study, and no conclusion
 rests on new-versus-archived comparison. Archived runs are reference context only.
@@ -424,7 +478,7 @@ the others (strong inference, Platt 1964). They are not mutually exclusive.
   I3). The bug is constant across every archived run, so it cannot explain v1→v2, but it is a
   candidate for the plateau's absolute level. The finished runner carries both behaviours
   behind `--fix-dones` (default off, preserving the archived dynamics) `[observed]`
-  (`src/run_config.py`, commit `38d16ab`).
+  (`src/run_config.py`, commit `8b36d91`).
 
 ### Tier 1 — testbed
 
@@ -686,7 +740,7 @@ Registered in `protocol.yaml` (`statistics`) and implemented once in `analysis/s
 `protocol.yaml` is built deterministically by `protocol/build_protocol.py` from the committed
 gate outputs, `pace/cells.yaml` and `predictions.yaml`, and refuses to build if any gate is
 missing or blocked. It was committed with the hand-written inputs and tagged **`prereg-v8`**
-on 2026-10-01 (`88978d6`), with the user's OK, before any outcome run, and pushed to `origin`.
+on 2026-10-01 (`de2fe3b`), with the user's OK, before any outcome run, and pushed to `origin`.
 `deviations.yaml` was empty at the freeze. The guards that make the freeze bind:
 
 - `analysis.all` refuses a `protocol.yaml` that is not byte-identical to the tagged version.
@@ -704,6 +758,52 @@ on 2026-10-01 (`88978d6`), with the user's OK, before any outcome run, and pushe
   and budget match.
 - Refusals are per tier: every tier is analysed, refused tiers are listed in
   `results/summary.md`, and the command exits 1.
+
+### Exploratory follow-up — the `dones` mechanism
+
+Post-hoc, motivated by cell F's outcome, and outside the pre-registration. Its plan
+(`docs/exploratory/2026-10-02-dones-mechanism.md`) was committed before any of its data
+existed; it changes and re-labels no confirmatory verdict; every CSV, table, figure and text
+output carries the words EXPLORATORY (post-hoc); and no test or significance label is applied —
+estimates and intervals only, which a test enforces by banning the verdict words from the
+outputs.
+
+**The bug.** After `env.reset()` the archived trainer set `next_done = 0`
+(`src/run_config.done_after_reset`), so `compute_gae` treats a terminal transition as
+non-terminal and bootstraps it from the *next episode's first state* `[theoretical]`:
+
+    delta_T = r_T + gamma·V(s_0') − V(s_T)        (correct: r_T − V(s_T))
+
+and GAE then carries the next episode's advantages back into the terminal step. It applies to
+every episode end — crash, finish or truncation — and to an episode ending on a rollout's last
+step.
+
+- **E1 — DeepRacer descriptives, no new compute.** From the 35 runs' `episodes.csv`, per cell
+  and 30K-step bin: the fraction of episodes ending off-track, lap progress, and the first bin
+  whose mean episode length exceeds 50. That last is a single-bin crossing, not the registered
+  two-consecutive-bin escape rule, and its counts are not the verdicts' `n_escaped`.
+- **E2 — the mechanism, worked exactly.** Terminal advantages computed through
+  `src.ppo_core.compute_gae` in float64 with and without the bug, over a grid of
+  V(s_0') − V(s_T) and r_T, and a crash-versus-continue grid. The derived condition
+  `[theoretical]` (`results/exploratory/dones/e2_condition.txt`): with the archived dones,
+  crashing at step T beats continuing iff gamma·[V(s_0') − V(s_T+1)] > r_continue − r_crash; with
+  correct dones only iff r_crash > r_continue + gamma·V(s_T+1). The bug makes an earlier crash
+  preferable whenever the critic values a fresh start more than the state the agent would
+  continue into, by more than the one-step reward gap divided by gamma.
+- **E3 — causal replication in the testbed, the only new data.**
+  `testbed.train.train(..., archived_dones_bug=True)`: an off-by-default argument kept outside
+  `TestbedConfig`, so no frozen config hash changes, and refused with the GRU policy. With the
+  flag on, the dones buffer and `last_done` are zero for the whole run and the time-out
+  bootstrap is skipped, reproducing the archived rule. Arms {k=1 blind, k=4 ordered} × {bug,
+  fixed} × seeds 0-9 = 40 runs at the adopted configuration and the registered 1M budget. The
+  fixed arms are the confirmatory T2v8 `k1`/`k4` configurations, re-run so the comparison is
+  self-contained. Declared before the runs: (a) the bug lowers normalized distance at both k;
+  (b) the bug's cost at k=1 is at least the k=1→4 observability gain.
+
+Two differences from DeepRacer are stated with the result: the testbed's crash reward is 0, not
+negative; and the testbed's fixed arm bootstraps time-outs from V(s_final) where DeepRacer's F
+treated truncation as terminal — immaterial in DeepRacer, where 4 of 555,261 episodes truncated
+`[observed]` (`deepracer/sweeps/rev8/deepracer/*/episodes.csv`).
 
 ## 9. Trade-offs
 
@@ -766,7 +866,7 @@ on 2026-10-01 (`88978d6`), with the user's OK, before any outcome run, and pushe
 
 An end-to-end **smoke test** — a short cell-C run, SIGINT mid-run, resume to completion —
 verifies reward swap, sim boot, training, graceful stop, and counter-continuous resume. It
-has been run and surfaced two issues, both fixed `[observed]` (commit `f868ea5`). The finished
+has been run and surfaced two issues, both fixed `[observed]` (commit `c7e0b3a`). The finished
 system repeats it as a 200-step local Docker smoke of the Revision 8 runner before the ICE
 handoff.
 
@@ -800,11 +900,19 @@ properties the study depends on:
   start-and-direction averaging;
 - `build_protocol.py` refusing a missing or blocked gate and detecting hash drift; `analysis.all`
   refusing off-protocol runs per tier; both grids and `pace/submit.sh` refusing to run before
-  the freeze.
+  the freeze;
+- `archived_dones_bug` off reproducing a pre-flag golden bit for bit (every `compute_gae` input
+  and output, every episode record); on, zero dones for the whole run and no time-out
+  bootstrap; the exploratory outputs carrying their label and no verdict word.
 
 All four phase plans are implemented, each task reviewed and each plan given a final review
 with fix waves `[observed]` (`.superpowers/sdd/*/progress.md`); the fast suite stood at 592
-passed at `8c29dc9`, after Plan 4's final residual fixes `[observed]` (Plan 4 ledger).
+passed at `5dd3bdc`, after Plan 4's final residual fixes `[observed]` (Plan 4 ledger), and
+stood at 623 passed after the exploratory work `[observed]`
+(`docs/exploratory/2026-10-02-dones-mechanism-report.md` §6). In this repository it stands at
+**621 passed** and needs no simulator harness `[observed]` (2026-12-02 run): the four tests of
+the harness's launch scripts left with the harness, two tests of the commit map arrived, and
+the encoder states the simulator's observation shapes itself instead of importing them.
 
 Robustness machinery, load-bearing under a simulator that fails often: ZMQ retry-plus-restart
 around `env.step`/`env.reset`; checkpoints every five PPO updates; full-state resume;
@@ -812,15 +920,21 @@ SIGUSR1 and Ctrl+C both stopping cleanly at the next update boundary.
 
 ## 11. Outputs and artifacts
 
-- **The preprint** (`docs/paper/`) — arXiv, cs.LG; written after every result exists
+- **The preprint** (`docs/paper/`) — arXiv format, cs.LG; LaTeX source and the built PDF,
+  written after every result exists, with its figures and tables taken from `results/`
 - **`python -m analysis.all`** and **`results/`** — every table, CSV and figure, regenerated
   from raw run files, including `summary.md` (every prediction, every clause, refused tiers)
   and `revision_audit.csv`
 - **The gate record** — `results/ceiling_search.csv`, `ceiling_gate_adopted.json`,
   `learnability_gate.json`, `testbed_power.json`, `benchmark_gate.json`,
   `deepracer_power.json`: instrument data, frozen with the protocol
+- **`python -m analysis.figures`** → `results/figures/` (six figures, PDF and PNG) and
+  `results/tables/` (three tables, CSV and TeX)
+- **`python -m analysis.exploratory_dones`** and **`results/exploratory/dones/`** — the post-hoc
+  E1-E3 tables and figures, labelled as such
 - **`protocol/`** — the frozen pre-registration (`prereg-v8`), its builder, predictions,
   deviations, revision classification
+- **Tags `prereg-v8` and `results-v8`** — the freeze and the analysed outcomes, both on `origin`
 - **`analysis/phase0_reward_analysis.py`** — the refutation, reproducible in under a second
 - **`analysis/phase1_plateau_telemetry.py`** — budget and hyperparameter elimination
 - **`testbed/`** — the environment and its ceiling gate, reusable by anyone testing an
@@ -830,15 +944,20 @@ SIGUSR1 and Ctrl+C both stopping cleanly at the next update boundary.
 - **`pace/`** — the SLURM array, per-job isolation and the ICE probe
 - **`deepracer/sweeps/void-revision5/`, `validity_gate_trained/`** — the earlier
   instrument's runs, preserved as the record the revision audit points to
-- **`README.md`** — results, the correction, and the method
-- **`evaluations/`, `plots/`, `demos/`** — original project per-cell metrics, figures, recorded
+- **`README.md`** — the study's front page: the question, the registered outcome, the `dones`
+  finding and its evidence level, and how to reproduce; the earlier agent's results and the reward
+  correction as background
+- **`evaluations/`, `plots/`, `demos/`** — the earlier agent's per-cell metrics, figures, recorded
   episodes
-- **`docs/report.pdf`, `slides.pptx`, `demo-video.mp4`** — the original write-up, retained
-  with its error documented rather than quietly corrected
+- **`docs/simulator-harness.md`** and **`protocol/commit-map.tsv`** — what the DeepRacer tier
+  needs that the repository does not carry, and the table from the original history's commit
+  ids to this repository's
+- **The original report is not in the repository.** Its diagnosis is quoted and corrected in
+  §7 and in the README rather than quietly dropped
 
 ## 12. Results
 
-### Observed — original project, now background
+### Observed — the earlier agent, now background
 
 These motivate the investigation. **They support no claim in the paper.** Every archived run
 is seed 42 `[observed]` (`deepracer/runs/`, all 37 run dirs).
@@ -867,7 +986,7 @@ Positive lift on 4 of 6 cells. The −14.8 regression is **read as** catastrophi
 racing line to lose `[hypothesis]`. This reading is untested at n = 5, one seed, and is
 labeled as such in the paper rather than asserted.
 
-**The strict original project criterion was not met.** Five consecutive 100% laps on every track
+**The earlier agent's strict success criterion was not met.** Five consecutive 100% laps on every track
 for every race type was achieved on **no combination**. Lap completions were 2/5 on
 Time-Trial/wide and 1/5 on Head-to-Bot/track; every other cell completed zero.
 
@@ -880,13 +999,8 @@ any 30K bin.
 **Phase 0 and Phase 1** as in §7: the report's reward diagnosis is refuted, the discount
 factor governs behaviour ranking, and training budget and hyperparameters are ruled out.
 
-**No Revision 8 outcome has been analysed.** Every hypothesis outcome below remains
-`[expected]` or `[hypothesis]`. `results/summary.md` lists every prediction as "not yet run"
-`[observed]` (generated at the freeze). The testbed grid (360 runs) and the benchmark grid
-(210 runs) were launched after the tag on 2026-10-01; the benchmark grid's records are
-complete and the testbed grid is still running `[observed]` (`deepracer/sweeps/rev8/bench/`,
-`T2v8/`-`T4v8/`, uncommitted, not yet read by `analysis.all`). No DeepRacer cell has run;
-the ICE probe has not run and `deviations.yaml` is empty `[observed]`.
+The Revision 8 outcomes — every registered prediction, and the exploratory follow-up — are in
+their own subsections below, after the gates.
 
 ### Observed — Revision 8 instrument gates (pre-freeze, no study arm seen)
 
@@ -1015,6 +1129,161 @@ missed this; the two trained arms finishing 0% is a PPO optimization failure, no
 information gap. This is the fourth instance of the pattern in §13, and the reason the finished
 gate computes ceilings over the policy class.
 
+### Observed — Revision 8 outcomes (pre-registered, `results-v8`)
+
+Everything here comes from `python -m analysis.all` on the frozen protocol, tagged `results-v8`
+(`4241748`, 2026-10-02); the tag records that the command reproduces `results/`
+byte-identically from a fresh clone `[observed]` (tag message, verified 2026-10-02). 360 testbed
+records, 210 benchmark records and 35 DeepRacer runs were analysed; no tier was refused and no
+run failed — `protocol/deviations.yaml` holds only the geometry `input arrived` entry
+`[observed]`.
+
+| Tier | Prediction | Label `[observed]` (`results/summary.md`) |
+|---|---|---|
+| testbed | T2 — step at k=2 | inconclusive |
+| testbed | T3 — capacity and information routes | inconclusive (four of five clauses confirmed) |
+| testbed | T4 — crash-distance slope | **refuted** |
+| testbed | T5 — dose-response in inertia | **confirmed** |
+| benchmarks | CartPole-v1 | **refuted** |
+| benchmarks | Acrobot-v1 | inconclusive |
+| benchmarks | LunarLander-v3 | **refuted** |
+| DeepRacer | H_obs · H_reward · H_capacity · H_dones · none | not testable — cell C's gate failed |
+| DeepRacer | geometry | **refuted** |
+
+**Testbed** — normalized distance (fraction of reference), IQM over 20 seeds `[observed]`
+(`results/tables/testbed_ceilings.csv`):
+
+| Arm | Dominated ceiling | Trained IQM [95% CI] |
+|---|---|---|
+| blind k=1 | 0.739 | 0.630 [0.609, 0.647] |
+| ordered k=2 | 0.939 | 0.627 [0.602, 0.651] |
+| ordered k=3 | 0.947 | 0.674 [0.647, 0.695] |
+| ordered k=4 | 0.942 | 0.699 [0.685, 0.719] |
+| repeated k=4 | 0.742 | 0.609 [0.599, 0.619] |
+| shuffled k=4 | 0.933 | 0.632 [0.618, 0.645] |
+| sighted k=1 | 0.928 | 0.717 [0.698, 0.733] |
+| inertia 0, blind k=1 | 1.088 | 0.980 [0.968, 0.989] |
+| inertia 0, ordered k=4 | 1.103 | 0.985 [0.969, 1.000] |
+| inertia 0.75, blind k=1 | 0.748 | 0.648 [0.642, 0.658] |
+| inertia 0.75, ordered k=4 | 1.023 | 0.867 [0.856, 0.879] |
+
+Clause results `[observed]` (`results/summary.md`, `results/tables/verdicts.csv`):
+
+- **T2, inconclusive.** k=2 − k=1 is −0.003 [−0.033, 0.031]; k=3 − k=2 is 0.047
+  [0.011, 0.079] and k=4 − k=2 is 0.072 [0.044, 0.103] against a ±0.05 margin. The gain arrives
+  gradually by k=4, not as a step at k=2.
+- **T3, inconclusive on one clause.** Repeated ≡ k=1 is confirmed (−0.021 [−0.041, 0.003]).
+  Ordered k=4 (+0.069), sighted (+0.087) and GRU (+0.105) each beat k=1, all three confirmed in
+  the Holm family (one-sided p = 0.0001 each). Shuffled k=4 is below ordered k=4 (confirmed) but
+  not distinguishable from k=1 (+0.002 [−0.021, 0.028]), which leaves "strictly between"
+  inconclusive.
+- **T4, refuted.** The slope of crash distance on corner position is 0.552 [0.528, 0.578]
+  against the registered [0.8, 1.2].
+- **T5, confirmed.** k=4 − k=1 is 0.006 [−0.013, 0.024] at inertia 0 (equivalent), 0.218
+  [0.204, 0.232] at 0.75 and 0.069 [0.047, 0.098] at 0.96 — absent where the ceiling gap is
+  absent, present where it is present.
+
+**Benchmarks** — final-window training return divided by |IQM(full)|, IQM over 10 seeds
+`[observed]` (`results/benchmark_verdicts.json`, `normalized`; IQM(full) is 500.0, −78.12 and
+163.47):
+
+| Arm | CartPole-v1 | Acrobot-v1 | LunarLander-v3 |
+|---|---|---|---|
+| full | 1.000 | −1.000 | 1.000 |
+| masked k=1 | 0.094 | −4.464 | −0.313 |
+| masked k=2 | 0.812 | −1.048 | −0.226 |
+| masked k=4 ordered | 0.765 | −0.945 | −0.054 |
+| masked k=4 repeated | 0.090 | −4.270 | −0.239 |
+| masked k=4 shuffled | 0.061 | −1.291 | −0.256 |
+| masked GRU | 0.770 | −1.013 | −0.311 |
+
+k=1 < full is confirmed in all three. Ordered stacking recovers most of the loss in CartPole
+and nearly all of it in Acrobot, and repeated stacking recovers essentially none in either; but equivalence
+to full within ±0.05 is refuted for k=2 and k=4 in CartPole and LunarLander and inconclusive in
+Acrobot, and in LunarLander no masked arm reaches a positive normalized return at 1M steps
+`[observed]` (`results/summary.md`). CartPole's shuffled arm falls below k=1, refuting "strictly
+between" there.
+
+**DeepRacer** — `reInvent2019_wide`, 700K steps, 5 seeds per cell `[observed]`
+(`results/tables/deepracer_cells.csv`):
+
+| Cell | Reward | Frames | Dones | Seeds escaped | Seeds on plateau | IQM endpoint (steps) | IQM lap progress |
+|---|---|---|---|---|---|---|---|
+| C | v1 | 1 | bug | 2 / 5 | 2 / 5 | 43.0 | 17.1% |
+| A | v1 | 4 ordered | bug | 3 / 5 | 1 / 5 | 48.6 | 19.9% |
+| D | v1 | 2 ordered | bug | 3 / 5 | 2 / 5 | 51.4 | 21.3% |
+| E | v1 | 4 repeated | bug | 4 / 5 | 0 / 5 | 58.9 | 25.2% |
+| B | v2 | 1 | bug | 2 / 5 | 3 / 5 | 42.6 | 16.3% |
+| P | v2 | 4 ordered | bug | 4 / 5 | 0 / 5 | 116.9 | 46.8% |
+| F | v1 | 1 | **fixed** | 5 / 5 | 0 / 5 | **305.1** | **95.6%** |
+
+- **Gates.** P reproduced v2's escape (4 of 5, 3 required). **C did not reproduce the plateau**
+  (2 of 5, 4 required), so by the registered rule every hypothesis is *not testable* and every
+  clause is reported descriptively `[observed]` (`results/deepracer_verdicts.json`,
+  `gates_pass: false`).
+- **Descriptively,** the pattern matches no registered hypothesis's prediction except H_dones's
+  single clause: E, the capacity control, escaped in more seeds than A or D; B did not escape;
+  F escaped in every seed. D − A is 2.87 steps [−17.58, 19.55] against a ±10-step margin
+  `[observed]` (`results/summary.md`).
+- **Geometry, refuted.** The probe measured a top-tier minimum turning radius of 1.414 m
+  (action 10) and a step distance of 0.080 m, giving a predicted 10.8 steps; cell C's IQM
+  endpoint is 43.0 `[observed]` (`results/geometry_prediction.json`,
+  `results/deepracer_verdicts.json`).
+- **Execution.** SLURM jobs 6031287-6031323, every session at commit `21870b5` (a descendant of
+  `prereg-v8`), final steps 699,648-699,900, 555,261 episodes in total `[observed]`
+  (`deepracer/sweeps/rev8/deepracer/*/manifest.json`, `episodes.csv`).
+
+### Observed — exploratory `dones` follow-up (post-hoc, not confirmatory)
+
+Declared in `docs/exploratory/2026-10-02-dones-mechanism.md` before its data; nothing below
+carries a verdict.
+
+**E1 — DeepRacer descriptives** `[observed]` (`results/exploratory/dones/e1_cells.csv`):
+
+| Cell | Dones | Off-track, whole run | Off-track, final bin | Seeds with a bin > 50 | First such bin, by seed |
+|---|---|---|---|---|---|
+| C | bug | 99.99% | 100.0% | 2 / 5 | never, 330K, never, never, 450K |
+| A | bug | 99.997% | 100.0% | 2 / 5 | 540K, 390K, never, never, never |
+| D | bug | 100.0% | 100.0% | 3 / 5 | 510K, never, 480K, 420K, never |
+| E | bug | 99.999% | 100.0% | 4 / 5 | 360K, 540K, never, 420K, 510K |
+| B | bug | 99.997% | 100.0% | 2 / 5 | never, 480K, 600K, never, never |
+| P | bug | 95.6% | 76.2% | 4 / 5 | 360K, never, 480K, 240K, 450K |
+| F | fixed | 58.8% | 6.9% | 5 / 5 | 90K, 60K, 60K, 60K, 60K |
+
+F separates from C in the first 30K bin in every seed and passes 50 steps by 60-90K; the
+earliest bugged seed passes it at 240K. Under the bug, the five cells other than P end off-track
+in essentially every episode for the whole run.
+
+**E2 — the mechanism** `[observed]` (`results/exploratory/dones/e2_terminal.csv`,
+`e2_crash_vs_continue.csv`): on the I3 fixture the terminal advantage is −6.0 with correct dones
+and +1.4741 with the bug, the +7.4741 shift splitting exactly into gamma·V(s_0') = 4.95 plus
+2.5241 of chained next-episode advantage. On the terminal grid the sign flips in 7 of 15 rows;
+on the crash-versus-continue grid the crash is preferred in 0 of 12 rows with correct dones and
+3 of 12 with the bug, exactly where the derived condition (§8) says.
+
+**E3 — testbed replication** `[observed]` (`results/exploratory/dones/e3_arms.csv`,
+`e3_differences.csv`), normalized distance, IQM over 10 seeds:
+
+| Arm | IQM [95% CI] |
+|---|---|
+| k=1, dones fixed | 0.629 [0.600, 0.652] |
+| k=1, archived bug | 0.328 [0.320, 0.332] |
+| k=4, dones fixed | 0.711 [0.675, 0.740] |
+| k=4, archived bug | 0.350 [0.338, 0.359] |
+
+| Declared contrast | Estimate [95% CI] |
+|---|---|
+| (a) bug − fixed, k=1 | −0.301 [−0.326, −0.272] |
+| (a) bug − fixed, k=4 | −0.361 [−0.392, −0.325] |
+| observability gain, k=4 − k=1, fixed | 0.081 [0.038, 0.123] |
+| (b) bug cost at k=1 − gain | 0.220 [0.154, 0.282] |
+| (b) bug cost at k=4 − gain (secondary) | 0.280 [0.249, 0.306] |
+
+Both declared expectations came out in the declared direction. The fixed arms reproduce the
+confirmatory T2v8 `k1` and `k4` records for seeds 0-9 exactly, 20 of 20 `[observed]`
+(`normalized_distance` in `deepracer/sweeps/exploratory/dones/` against
+`deepracer/sweeps/T2v8/`, compared 2026-12-02).
+
 ### Superseded
 
 **Superseded (2026-09-08):** the 2026-08-29 design ran three cells (C/A/B) at a single seed
@@ -1122,24 +1391,33 @@ deviations.
 [10, 20] for 80% superiority power", which gave 10. Now 20, the cap, so the ±0.05 equivalence
 predictions also have ≥ 0.80 power.
 
-### Expected
+### Expectations against outcomes
 
-- In the testbed and benchmarks, **the k=1→2 improvement is a step, not a smooth curve in k**,
-  and repeated stacking is equivalent to k=1 `[expected]`.
-- In T5, the stacking effect is **absent at inertia 0 and present at 0.75 and 0.96**, as the
-  computed ceilings predict `[expected]`.
-- The LunarLander equivalence clauses come out **inconclusive** rather than confirmed or
-  refuted `[expected]`: the full arm's final-window training return spreads by roughly 0.26 of
-  its level across the 5 gate seeds (`results/benchmark_gate.json`,
-  `per_seed_final_window`), too wide for a ±0.05 margin at 10 seeds.
-- Cell C **reproduces the plateau** and cell P **reproduces v2's escape** at 700K `[expected]`.
-  If either fails, the other cells are descriptive by design.
-- Under H_obs, **A and D escape and are equivalent, E does not, B shows at most a small effect,
-  F does not escape** `[expected]`.
-- The plateau's *value* tracks the distance to the first deceleration-requiring corner
-  `[expected]` — tested in the testbed by T4, and in DeepRacer against a kinematic prediction
-  recomputed from the measured probe geometry. The earlier operationalization on assumed
-  geometry found no limiting corner at all (above).
+Each line was `[expected]` at the freeze. The expectation is kept as written, with what
+happened.
+
+- *In the testbed and benchmarks, the k=1→2 improvement is a step, not a smooth curve in k, and
+  repeated stacking is equivalent to k=1.* — **Half held.** No step in the testbed (T2
+  inconclusive, gain gradual to k=4); a large k=1→2 jump in CartPole and Acrobot. Repeated ≡ k=1
+  confirmed in the testbed and CartPole, inconclusive in Acrobot and LunarLander `[observed]`
+  (`results/summary.md`).
+- *In T5, the stacking effect is absent at inertia 0 and present at 0.75 and 0.96.* —
+  **Confirmed** `[observed]` (same file).
+- *The LunarLander equivalence clauses come out inconclusive.* — **Wrong.** k=2 and k=4
+  equivalence to full were refuted outright; only repeated ≡ k=1 was inconclusive `[observed]`
+  (same file).
+- *Cell C reproduces the plateau and cell P reproduces v2's escape at 700K.* — **P did, C did
+  not**, so the other cells are descriptive by design `[observed]`
+  (`results/deepracer_verdicts.json`).
+- *Under H_obs, A and D escape and are equivalent, E does not, B shows at most a small effect, F
+  does not escape.* — **Not testable, and descriptively not the pattern:** E escaped in 4 of 5
+  seeds and F in 5 of 5 `[observed]` (`results/tables/deepracer_cells.csv`).
+- *The plateau's value tracks the distance to the first deceleration-requiring corner.* —
+  **Refuted in both tiers:** T4's slope is 0.552, and the DeepRacer geometry prediction was 10.8
+  steps against 43.0 `[observed]` (`results/summary.md`).
+
+No registered expectation remains open. What the finished project still expects of itself is in
+§16.
 
 ## 13. Failure modes and limitations
 
@@ -1179,14 +1457,33 @@ predictions also have ≥ 0.80 power.
   (`results/benchmark_gate.json`); the endpoint normalises by the full arm, so this costs
   precision, not validity.
 - **The geometry prediction can fail by construction.** At a measured top-tier radius at or
-  below about 0.609 m it is unbounded `[theoretical]` (§8).
+  below about 0.609 m it is unbounded `[theoretical]` (§8). It failed the other way: the measured
+  1.414 m put the predicted step at 10.8, a quarter of what C does `[observed]` (§12).
 - **The testbed analogy expresses blindness differently from DeepRacer.** In the testbed the
   slowest tier stays below every corner limit, so a safe strategy always exists and
   velocity-blindness shows up as covering less distance; in DeepRacer a slow car still leaves
   the track through steering error, which is why v1 crashed at ~34 steps. Cross-tier claims
   must be stated in those terms.
-- **Cell C or P may not reproduce.** The gates stop the confirmation stage; reportable as a
-  platform- or configuration-dependent plateau.
+- **Cell C did not reproduce the plateau, so the DeepRacer tier confirms nothing.** Two of five
+  C seeds escaped under the registered rule, first exceeding 50 steps at 330K and 450K
+  `[observed]` (`results/exploratory/dones/e1_cells.csv`) — beyond the 300K steps over which the
+  archived v1 run calibrated the criteria. C also ran v2's hyperparameters and 700K anneal, not
+  the archived run's 1.5e-4 over 300K (§12). Whether the plateau belongs to the first 300K
+  steps, to the archived hyperparameters, to seed 42 or to the platform is not separated by this
+  study `[hypothesis]`. Phase 1's budget elimination (§7) compared v2 at 150K with v1's
+  asymptote and is not contradicted, but "the plateau persists" is supportable only to 300K.
+- **The `dones` result is the largest effect in the study and the least protected.** F is one
+  cell at five seeds, descriptive because the gate failed, and E3 is post-hoc. The preprint
+  reports it at that strength and does not call H_dones confirmed.
+- **Every DeepRacer observability, capacity and reward cell ran with the bug.** A, D, E, B and P
+  all used the archived dones, so their small or absent effects are effects *under the bug*.
+  H_obs in DeepRacer is untested with correct dones, not refuted; no registered cell crosses
+  the `dones` fix with stacking or with the reward.
+- **Trained testbed arms sit well below their computed ceilings.** Ordered k=2 has a ceiling of
+  0.939 and a trained IQM of 0.627, level with blind k=1 at 0.630 `[observed]`
+  (`results/tables/testbed_ceilings.csv`). T2 therefore measures what the study PPO learns in 1M
+  steps, not what the observation permits; the missing step at k=2 is a statement about
+  learning under that budget `[hypothesis]`.
 - **Five seeds is still few.** IQM with bootstrap CIs is honest about interval width; it does
   not manufacture power, and the pre-launch power statement says how large an effect n=5 can
   see.
@@ -1200,9 +1497,18 @@ predictions also have ≥ 0.80 power.
   fallback.
 - **Fixing `dones` breaks comparability with the archived runs** that calibrated the criteria;
   that is why only cell F fixes it.
-- **Original project results are n = 5 at one seed** `[observed]` and carry no interval.
+- **The earlier agent's results are n = 5 at one seed** `[observed]` and carry no interval.
 - **Throughput drift across sessions** (queue, node, thermals). Logged per run in
   `manifest.json`; learning dynamics per step are unaffected by wall-clock speed.
+- **The DeepRacer tier cannot be re-run from this repository alone.** The simulator harness is
+  third-party and not included (`docs/simulator-harness.md`); the 35 runs' raw records are, so
+  every DeepRacer result regenerates, but a new DeepRacer run needs the harness supplied.
+- **Commit ids in raw run manifests are the original history's.** The history here is a
+  filtered copy, so `analysis/all.py` translates them through `protocol/commit-map.tsv` before
+  the ancestry check. The pre-registration ordering — `prereg-v8` before every outcome commit —
+  is preserved by the filter, but it is this map, not git alone, that ties a manifest to it.
+  For the same reason `results/revision_audit.csv` and the E1 figure differ from the files at the
+  `results-v8` tag in their commit ids and source path only; every other result is byte-identical.
 - **DeepRacer is a simulator.** Nothing here transfers to a physical vehicle.
 
 ## 14. Reproducibility
@@ -1228,6 +1534,9 @@ python -m analysis.geometry_prediction ...     # registered procedure; record "i
 bash pace/submit.sh WALLTIME [MAX_CONCURRENT]  # 35-run array over pace/runs.csv
 
 python -m analysis.all                         # every table, CSV, figure → results/
+python -m analysis.figures                     # paper figures and TeX tables
+python -m analysis.exploratory_dones e1        # … e2, e3-run, e3-analyse (post-hoc)
+latexmk -pdf docs/paper/main.tex               # the preprint
 ```
 
 The gate steps are already done and their outputs frozen at `prereg-v8`; a reproducer checks
@@ -1264,11 +1573,12 @@ None, and none is appropriate. The transferable output is the **protocol**, not 
       (`sweeps/void-revision5/`, `sweeps/validity_gate_trained/`) — void as evidence about
       H_obs (§12)
 - [x] DeepRacer per-run runner: reward per process, repeated stacking, `--fix-dones`, resume
-      guard, raw run records `[observed]` (commits `23a91f1`–`01edf38`)
+      guard, raw run records `[observed]` (commits `4075922`–`7c6c30f`)
 - [x] `pace/` infrastructure: per-job ports and instances, forced time trial, 35-run manifest,
       SLURM array with requeue, prereg-v8 submit guard `[observed]` (Plan 1 ledger, Tasks 1-9)
-- [ ] ICE probe run before 2026-10-05; throughput measured; geometry prediction computed by the
-      registered procedure and recorded in `deviations.yaml` as `input arrived`
+- [x] ICE probe run before 2026-10-05; throughput measured; geometry prediction computed by the
+      registered procedure and recorded in `deviations.yaml` as `input arrived` `[observed]`
+      (ICE job 6031072, `protocol/deviations.yaml`, commit `21870b5`)
 - [x] Testbed Revision 8 switches built; §4.2 ceiling gate passes on σ 0.04 / 40 / 64
       `[observed]` (`results/ceiling_search.csv`, `results/ceiling_gate_adopted.json`)
 - [x] §4.3 learnability gate passes; production budget 1M `[observed]`
@@ -1278,28 +1588,51 @@ None, and none is appropriate. The transferable output is the **protocol**, not 
 - [x] Power analyses run and seed counts written to `protocol.yaml`: testbed 20, DeepRacer MDE
       and equivalence power `[observed]` (`results/testbed_power.json`,
       `results/deepracer_power.json`)
-- [x] `prereg-v8` tagged before any outcome run `[observed]` (tag on `88978d6`, 2026-10-01,
+- [x] `prereg-v8` tagged before any outcome run `[observed]` (tag on `de2fe3b`, 2026-10-01,
       pushed)
-- [ ] T2-T5 (360 runs) and the benchmark arms (210 runs) run at the declared seed counts
-- [ ] All 35 DeepRacer runs complete, or failures recorded in `deviations.yaml`
-- [ ] `python -m analysis.all` regenerates every result, including the revision audit
-- [ ] Each prediction and clause in §8 labelled confirmed, refuted, inconclusive or not
-      testable, with no post-hoc endpoint changes; any post-freeze change in `deviations.yaml`
-- [ ] Preprint states which pre-declared outcome occurred, including outcomes refuting H_obs
-- [ ] Artifact reproduces every figure from committed configs and seeds
+- [x] T2-T5 (360 runs) and the benchmark arms (210 runs) run at the declared seed counts
+      `[observed]` (`deepracer/sweeps/T2v8/`-`T5v8/`, `rev8/bench/`; commit `3d39906`)
+- [x] All 35 DeepRacer runs complete, with no failure to record `[observed]`
+      (`deepracer/sweeps/rev8/deepracer/*/manifest.json`, `completed: true`)
+- [x] `python -m analysis.all` regenerates every result, including the revision audit
+      `[observed]` (tag `results-v8`, byte-identical from a fresh clone, 2026-10-02)
+- [x] Each prediction and clause in §8 labelled confirmed, refuted, inconclusive or not
+      testable, with no post-hoc endpoint changes; the only post-freeze entry in
+      `deviations.yaml` is the geometry input `[observed]` (`results/summary.md`)
+- [x] Exploratory `dones` follow-up declared before its data, run, and labelled post-hoc in
+      every output `[observed]` (commits `6f55bde`-`734c0fa`, `results/exploratory/dones/`)
+- [ ] Preprint written in `docs/paper/` and built to PDF: it states which pre-declared outcome
+      occurred — C did not reproduce, H_obs unsupported in DeepRacer — and reports the `dones`
+      result as descriptive and exploratory
+- [ ] Every figure, table and number in the preprint traces to a file in `results/` that the
+      committed commands regenerate
+- [ ] `README.md` presents the study and its outcome, with the earlier agent as background, and no
+      longer says the plateau is unexplained
+- [ ] The racing-line question (Assumptions) answered or carried in the preprint as an open
+      limitation
+- [ ] `rev8-study` merged into `main`, the paper version tagged, and the fast suite passing from
+      a clean clone by the README's instructions
 
 Done is a stated verdict, not a confirmation. "C does not reproduce", "P does not escape",
-"no cell escapes" and "inconclusive" are all complete outcomes, and this document says so
-before any of them has run. ("The ceiling gate blocks" was one too; it did not.)
+"no cell escapes" and "inconclusive" are all complete outcomes, and this document said so
+before any of them had run. ("The ceiling gate blocks" was one too; it did not.) The outcome
+that occurred is **"C does not reproduce"**.
 
 ## Assumptions
 
-- `[assumption]` Native x86 throughput on PACE ICE is materially higher than the 4–5 SPS
-  measured under Rosetta, but it is **unmeasured**. At 24.5M simulator steps across 35 runs,
-  cell walltimes, requeue counts and whether the array finishes on schedule all depend on it.
-  The ICE probe measures it.
-- `[assumption]` ICE's concurrent-job cap and per-job memory allow enough simultaneous
-  simulator instances for seeds to run in parallel. Not yet checked against `qlimits`.
+- `[assumption]` "Done" for the preprint means written, built and committed in arXiv format,
+  not posted. The author's words on 2026-12-02 were "an archived paper, not published but
+  written". Is posting it to arXiv part of done, or a separate decision afterwards?
+- `[assumption]` This repository is the copy meant for publication: a filtered copy of the
+  original history with the third-party simulator harness, the original report, its slides and
+  its presentation video removed from every commit (`protocol/commit-map.tsv`). Whether and
+  when it is published is the author's decision.
+- `[assumption]` The finished `README.md` and the merge to `main` (§11, §16) are inferred from
+  the author's stated goal of a presentable portfolio project; no plan of record specifies
+  them.
+- `[assumption]` No further experiment is in scope. A registered DeepRacer cell crossing the
+  `dones` fix with stacking and with the v2 reward would turn the headline from descriptive to
+  confirmed (§13), and needs ICE access. In or out?
 - `[assumption]` The archived v2 run trained with v2's racing-line term on its centreline
   fallback, because no archived client process set `WORLD_NAME` (Plan 1 ruling Final C1, from
   code inspection). `README.md` states the opposite ("Training used real racing-line data").
@@ -1307,8 +1640,8 @@ before any of them has run. ("The ceiling gate blocks" was one too; it did not.)
   `WORLD_NAME` ever set in the client environment of the archived v2 run?
 - `[assumption]` `README.md` is the report of record for Part I/II results. It is not a
   planning document and is not stamped.
-- `[assumption]` `docs/report.pdf` has not been read; the description of what it claimed comes
-  from the README's correction section.
+- `[assumption]` The original report is not in this repository and was not read while writing
+  this document; the description of what it claimed comes from the README's correction section.
 
 ---
 
@@ -1331,3 +1664,9 @@ benchmarks live in `deepracer/benchmarks/`, not at the repository root, and the 
 split into per-tier verdict modules over `analysis/stats.py`. v4's expectation that the
 ceiling gate "passes on one of its 12 configurations, or BLOCKS" is now `[observed]`: it
 passed on the last one.
+
+*Resolved since v5:* native ICE throughput and the concurrent-job cap were `[assumption]`; the
+array ran at 10-11 steps/s with all 35 runs in parallel sessions `[observed]` (§6). Every
+Revision 8 outcome was `[expected]` or `[hypothesis]`; all are now `[observed]` (§12), and the
+project summary's claim that the plateau was a partial-observability failure is replaced by
+what the registered analysis and the exploratory follow-up found (§1).

@@ -10,4 +10,5 @@ dependencies:
     - pip
     - pip:
         - -r requirements.txt
-        - -e packages/.
+        # the simulator harness (docs/simulator-harness.md) is installed separately:
+        #   pip install -e packages/.

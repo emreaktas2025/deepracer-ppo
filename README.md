@@ -180,24 +180,25 @@ analysis/
 ├── phase0_reward_analysis.py   behaviour-ranking analysis (no simulator needed)
 └── reward_v1.py                the original reward, recovered from git history
 docs/
-├── report.pdf            original write-up — see the correction above
-├── slides.pptx
-└── demo-video.mp4
+├── simulator-harness.md  what the DeepRacer tier needs that is not in this repository
+├── specs/ plans/         the study's design and phase plans
+└── exploratory/          the post-hoc follow-up on the dones bug
 ```
 
 ## Running it
 
-The analysis needs nothing but Python. The training pipeline needs Docker (or Apptainer)
-and an x86 CPU — the simulator container is Intel-only. Full environment notes in
-[`deepracer/SETUP.md`](deepracer/SETUP.md).
+The analysis needs nothing but Python. Training against DeepRacer needs Docker (or
+Apptainer), an x86 CPU — the simulator container is Intel-only — and the simulator harness,
+which is third-party and not in this repository:
+[`docs/simulator-harness.md`](docs/simulator-harness.md) says what it must provide.
 
 ```bash
 cd deepracer
 conda env create -f environment.yaml
 conda activate deepracer
-pip install -e ./packages/
-bash scripts/start_deepracer.sh
 ```
+
+With the harness in place:
 
 ```bash
 bash run_part1.sh    # Time-Trial: train wide → finetune track → finetune Vegas → eval → demo
@@ -215,8 +216,6 @@ bash run_part2.sh    # Object-Avoidance and Head-to-Bot, warm-started from Part 
 | Object-Avoidance | reInvent2019_wide | [▶](deepracer/demos/obstacle_avoidance/reInvent2019_wide/reInvent2019_wide-obstacle_avoidance-ppo_agent-episode-0.mp4) |
 | Head-to-Bot | reInvent2019_wide | [▶](deepracer/demos/head_to_bot/reInvent2019_wide/reInvent2019_wide-head_to_bot-ppo_agent-episode-0.mp4) |
 
-Full presentation walkthrough: [`docs/demo-video.mp4`](docs/demo-video.mp4).
-
 ---
 
 ## Provenance
@@ -225,6 +224,8 @@ The DeepRacer simulator harness is third-party and is not included in this repos
 The agent architecture, reward functions, racing-line computation, curriculum
 orchestration, crash-recovery logic, and analysis are mine.
 
-`docs/report.pdf` is the original report. Its Section 3.1 diagnosis is superseded by
-[The reward investigation](#the-reward-investigation) above; the report is kept unedited
-rather than quietly revised.
+The original report is not in this repository. Its reward diagnosis is quoted and corrected in
+[The reward investigation](#the-reward-investigation) above.
+
+This repository's history is a filtered copy of the original one;
+[`docs/simulator-harness.md`](docs/simulator-harness.md) explains what that means for commit ids.

@@ -4,12 +4,14 @@ import numpy as np
 from collections import deque
 from math import prod
 import torch.nn as nn
-from deepracer_gym.envs.utils import (
-    # un-flattened observation shapes
-    LIDAR_SHAPE,
-    STEREO_CAMERA_SHAPE,
-    FRONT_FACING_CAMERA_SHAPE
-)
+
+# Un-flattened observation shapes of the DeepRacer simulator. They are facts about
+# the simulator's sensors, stated here so the encoder and its tests do not need the
+# simulator harness (docs/simulator-harness.md) to be installed.
+LIDAR_SHAPE: tuple[int, ...]=(64,)                               # beams
+CAMERA_SHAPE: tuple[int, ...]=(120, 160)                         # H x W
+STEREO_CAMERA_SHAPE: tuple[int, ...]=(2,)+CAMERA_SHAPE           # C x H x W
+FRONT_FACING_CAMERA_SHAPE: tuple[int, ...]=(3,)+CAMERA_SHAPE     # C x H x W
 from src.framestack import StackBuffer
 
 # pre-processing parameters

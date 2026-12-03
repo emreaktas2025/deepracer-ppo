@@ -32,7 +32,7 @@ FIXTURE_SHA = 'f' * 40            # a session git_sha the fake git treats as des
 def _no_deviations(tmp_path):
     """An empty deviations log. These tests exercise other behaviour; the
     real protocol/deviations.yaml records the geometry input after the freeze
-    (commit 753c77d), which would make every geometry-less fixture refuse."""
+    (commit 21870b5), which would make every geometry-less fixture refuse."""
     p = tmp_path / 'no_deviations.yaml'
     p.write_text('[]\n', encoding='utf-8')
     return p
@@ -885,6 +885,30 @@ def test_refuses_a_run_launched_before_the_freeze(monkeypatch, rc):
     monkeypatch.setattr(aa.subprocess, 'run', _git(descendants=(), merge_base_rc=rc))
     with pytest.raises(SystemExit, match='C_seed1.*prereg-v8'):
         aa.check_deepracer_run('C', _manifest('C', 1), _protocol(), world=DR_CELLS['world'])
+
+
+def test_a_manifest_commit_from_the_original_history_is_resolved_through_the_map(tmp_path, monkeypatch):
+    # the public history is a filtered copy; raw manifests keep the original ids
+    old, new = 'b' * 40, FIXTURE_SHA
+    cmap = tmp_path / 'commit-map.tsv'
+    cmap.write_text(f'# old\tnew\n{old}\t{new}\n{"c" * 40}\t{"0" * 40}\n', encoding='utf-8')
+    assert aa._resolve_commit(old, cmap) == new
+    assert aa._resolve_commit('c' * 40, cmap) == 'c' * 40      # dropped commit: not translated
+    assert aa._resolve_commit('d' * 40, cmap) == 'd' * 40      # unknown id: unchanged
+    monkeypatch.setattr(aa, 'COMMIT_MAP', cmap)
+    monkeypatch.setattr(aa.subprocess, 'run', _git())
+    manifest = _manifest('C', 1)
+    manifest['sessions'][0]['git_sha'] = old
+    aa.check_deepracer_run('C', manifest, _protocol(), world=DR_CELLS['world'])   # no refusal
+
+
+def test_the_committed_map_translates_the_commit_the_cluster_runs_recorded():
+    recorded = json.loads((aa.REPO / 'deepracer/sweeps/rev8/deepracer/C_seed0/manifest.json')
+                          .read_text(encoding='utf-8'))['sessions'][0]['git_sha']
+    resolved = aa._resolve_commit(recorded)
+    assert resolved != recorded
+    anc = _REAL_RUN(['git', 'merge-base', '--is-ancestor', 'prereg-v8', resolved], cwd=aa.REPO)
+    assert anc.returncode == 0
 
 
 def test_every_session_is_checked():
