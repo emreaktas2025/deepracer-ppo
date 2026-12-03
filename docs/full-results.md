@@ -269,7 +269,9 @@ The network handles the two sensors separately, because they carry different inf
 LIDAR goes through two 1D convolutions and a linear layer to 32 numbers. Each camera image goes
 through two 2D convolutions with weights shared between the left and right eye, then two more
 over both eyes together, then a linear layer to 96 numbers. The 32 and the 96 are joined into
-128. The actor, with 15 outputs, and the critic each put their own 256-unit layer on top.
+128. The actor, with 15 outputs, and the critic each put their own 256-unit layer on top. The
+convolution block and the outline of the encoders come from the starter code supplied with the
+simulator harness. I adapted them to take stacked frames.
 
 PPO settings: learning rate 1e-4 with linear decay, γ = 0.99, λ = 0.95, clip 0.2, 512-step
 rollouts, 4 epochs, minibatch 128, gradient clipping at 0.5, entropy coefficient 0.015.

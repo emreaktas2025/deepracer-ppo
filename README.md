@@ -148,7 +148,7 @@ conda activate deepracer
 ```
 
 ```bash
-python -m pytest -m "not slow" tests           # 624 tests, about 2.5 minutes
+python -m pytest -m "not slow" tests           # 633 tests, about 2.5 minutes
 python analysis/phase0_reward_analysis.py      # the reward check, under a second
 python -m analysis.all                         # rebuilds every table in results/
 python -m analysis.figures                     # the figures
@@ -187,6 +187,12 @@ docs/                   the detailed write-up, design notes and plans
 ## Notes
 
 The DeepRacer runs used Georgia Tech's PACE cluster. Everything else ran on an Apple M2 Pro.
+
+The simulator harness is third-party and is not in this repository. Two pieces of my code
+started from the starter code that comes with it: the convolution block and the outline of the
+sensor encoders in [`transforms.py`](deepracer/src/transforms.py), and the base agent interface
+in [`agents.py`](deepracer/src/agents.py). The frame stacking, the PPO agent, the trainer, the
+experiments and the analysis are mine.
 
 This repository's history is a filtered copy of my original one, with the third-party harness
 and a few unrelated files removed. That changes commit ids, so

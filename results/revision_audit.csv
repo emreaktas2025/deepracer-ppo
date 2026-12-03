@@ -1,9 +1,9 @@
 revision,date,commit,what_changed,outcome_data_seen,kind
-1,2026-09-08,f5a104b943c1,original testbed design,False,instrument
-2,2026-09-08,1d2b6e063585,redesign so the testbed instantiates its pathology (C1-C3),False,instrument
-3,2026-09-08,704574c66193,corrected braking invariant; testbed endpoint = finish rate,False,instrument+endpoint
-4,2026-09-08,c5e0e5642725,pre-register sweep budget; restate T1-T5 on finish rate,False,endpoint
-5,2026-09-08,6ed3c792dd59,budget measured at 2M; flag that may refute H_obs,True,instrument
-6,2026-09-09,40e1375dff03,"grid tested the instrument, not the hypothesis; cap 400; trained-agent gate",True,instrument+threshold
-7,2026-09-09,6ed60381d38f,retract Revision 6's crash-rate gate; control-contrast gate,True,threshold
-8,2026-09-27,b3553b0656be,"ceiling-gated testbed, benchmarks, 700K DeepRacer cells with P and F; pre-freeze amendments in §0.6",True,instrument+threshold
+1,2026-09-08,637e2f29dccd,original testbed design,False,instrument
+2,2026-09-08,ca31bf7dfdfa,redesign so the testbed instantiates its pathology (C1-C3),False,instrument
+3,2026-09-08,2b82d4491024,corrected braking invariant; testbed endpoint = finish rate,False,instrument+endpoint
+4,2026-09-08,6a6381988347,pre-register sweep budget; restate T1-T5 on finish rate,False,endpoint
+5,2026-09-08,ed5e10ad1b22,budget measured at 2M; flag that may refute H_obs,True,instrument
+6,2026-09-09,15b25ad455b2,"grid tested the instrument, not the hypothesis; cap 400; trained-agent gate",True,instrument+threshold
+7,2026-09-09,b72d8f284003,retract Revision 6's crash-rate gate; control-contrast gate,True,threshold
+8,2026-09-27,edb0032ddea4,"ceiling-gated testbed, benchmarks, 700K DeepRacer cells with P and F; pre-freeze amendments in §0.6",True,instrument+threshold

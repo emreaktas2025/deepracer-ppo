@@ -119,8 +119,8 @@ def test_ppo_update_uses_clipped_value_loss_not_plain_mse():
 def _frozen_ppo_update(agent, optimizer, batch, cfg: PPOConfig) -> dict[str, float]:
     """
     The pre-extraction PPO update rule, verbatim (only renamed to local
-    variables) from commit fdbffa1, deepracer/src/run.py lines ~326-384 --
-    recoverable with `git show fdbffa1:deepracer/src/run.py`. This is a
+    variables) from commit 9f6e71e, deepracer/src/run.py lines ~326-384 --
+    recoverable with `git show 9f6e71e:deepracer/src/run.py`. This is a
     DIFFERENTIAL FIXTURE for test_ppo_update_matches_the_pre_extraction_rule
     below, not code under test itself: do not "clean it up" to match
     ppo_core's style, and do not delete it. See that test's docstring for why.
