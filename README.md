@@ -114,7 +114,7 @@ I never ran the bug fix together with four frames or with the new reward, so I c
 much either adds on top of it.
 
 Several of my other predictions were wrong as well. They are all listed, with how each turned
-out, in [the detailed write-up](docs/full-results.md#the-registered-predictions).
+out, in [the detailed write-up](docs/full-results.md#what-i-predicted-and-what-happened).
 
 ## What else is in here
 

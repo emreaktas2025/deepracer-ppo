@@ -1,205 +1,242 @@
 # The study in detail
 
-The [README](../README.md) gives the short version. This page has the rest: all seven DeepRacer
-configurations, every prediction I wrote down in advance and how it turned out, how the study
-was set up, and the earlier work that led to it.
+The [README](../README.md) is the short version. This page has the rest: the maths behind the
+bug, all seven DeepRacer settings, every prediction I wrote down in advance and how it turned
+out, how the experiments were set up, and the earlier agent that started all of this.
 
-![DeepRacer: episode length per cell over 700K steps](../results/figures/deepracer_curves.png)
-
-*Seven DeepRacer configurations, five runs each. Six of them train with the bug. The bottom
-right panel is the only one with the bug fixed, and it has its own y-axis.*
-
----
+A note on names. The result files call the seven DeepRacer settings "cells" C, A, D, E, B, P and
+F, call the small racing environment the "testbed", and call the bug the "dones" bug. I use
+plain words here and give the letter where it helps you find something in
+[`results/`](../results/).
 
 ## The bug
 
-The trainer stores, for each step, whether that step's observation starts a new episode. After
-an episode ended it reset the environment and then overwrote the flag:
+For each step, the trainer stores a flag saying whether that step begins a new episode. When an
+episode ended, my loop reset the environment and then overwrote the flag:
 
 ```python
 # simplified from deepracer/src/run.py
 next_done = float(terminated or truncated)   # 1.0 when the episode just ended
 if terminated or truncated:
     obs, info = env.reset()
-    next_done = 0.0                          # the bug: the reset wipes the flag
+    next_done = 0.0                          # the bug
 ```
 
-GAE uses that flag to decide whether to bootstrap across a step
-([`ppo_core.compute_gae`](../deepracer/src/ppo_core.py)). With the flag wiped, a terminal
-transition is treated as an ordinary one, and its TD error becomes
+PPO's advantage calculation, GAE, uses that flag to decide whether to look past a step into
+the next one ([`ppo_core.compute_gae`](../deepracer/src/ppo_core.py)). With the flag cleared,
+the last step of an episode is treated like any other step. Its error term becomes
 
 ```
-delta_T = r_T + gamma * V(s_0') - V(s_T)        correct:  delta_T = r_T - V(s_T)
+with the bug:   delta_T = r_T + gamma * V(s_0') - V(s_T)
+correct:        delta_T = r_T - V(s_T)
 ```
 
-where `s_0'` is the first state of the next episode. On top of that, GAE chains the next
-episode's advantages back into the crash.
+where `s_0'` is the first state of the next episode. GAE then also carries the next episode's
+advantages back into the crash.
 
 So a crash is credited with the value of a fresh start. Whenever the critic rates a fresh start
-above the state the agent was about to continue into, crashing looks better than driving on:
+above the state the car was about to drive into, crashing looks better than driving on:
 
 ```
-with the bug:        crash preferred  iff  gamma * [V(s_0') - V(s_T+1)]  >  r_continue - r_crash
-with correct flags:  crash preferred  iff  r_crash  >  r_continue + gamma * V(s_T+1)
+with the bug:   crash preferred  if  gamma * [V(s_0') - V(s_T+1)]  >  r_continue - r_crash
+correct:        crash preferred  if  r_crash  >  r_continue + gamma * V(s_T+1)
 ```
 
-On a six-step test fixture the terminal advantage goes from −6.00 with correct flags to +1.47
-with the bug: the sign flips. The fix is one flag, `--fix-dones`, which keeps the value at 1.0.
+On a six-step test case, the advantage of the final, crashing step is −6.00 with correct flags
+and +1.47 with the bug. The fix is the `--fix-dones` option, which keeps the flag at 1.0.
 
-I found the bug by accident while building the testbed. It went into the study as the last of
-four hypotheses.
+I found the bug by accident while building the small racing environment. It went into the
+study as the last of four explanations to test.
 
----
+## All seven DeepRacer settings
 
-## Results
+Each setting is five training runs of 700K steps. The README shows five of them. The two it
+leaves out are the 2-frame setting and the repeated-frame control.
 
-### DeepRacer: 7 configurations × 5 seeds, 700K steps each
-
-| Cell | Reward | Frames | Episode flags | Seeds escaped | Episode length (steps) | Lap progress |
+| Setting | Reward | Input | Bug | Runs that got unstuck | Episode length (steps) | Lap completed |
 |---|---|---|---|---|---|---|
-| C (control) | old | 1 | bug | 2 / 5 | 43.0 | 17.1% |
-| A | old | 4 stacked | bug | 3 / 5 | 48.6 | 19.9% |
-| D | old | 2 stacked | bug | 3 / 5 | 51.4 | 21.3% |
-| E (capacity control) | old | 4 copies of one frame | bug | 4 / 5 | 58.9 | 25.2% |
-| B | new | 1 | bug | 2 / 5 | 42.6 | 16.3% |
-| P (positive control) | new | 4 stacked | bug | 4 / 5 | 116.9 | 46.8% |
-| **F** | **old** | **1** | **fixed** | **5 / 5** | **305.1** | **95.6%** |
+| Original trainer (C) | old | 1 frame | yes | 2 of 5 | 43.0 | 17.1% |
+| 4 frames (A) | old | 4 frames | yes | 3 of 5 | 48.6 | 19.9% |
+| 2 frames (D) | old | 2 frames | yes | 3 of 5 | 51.4 | 21.3% |
+| Same frame 4 times (E) | old | 4 copies of 1 frame | yes | 4 of 5 | 58.9 | 25.2% |
+| New reward (B) | new | 1 frame | yes | 2 of 5 | 42.6 | 16.3% |
+| New reward and 4 frames (P) | new | 4 frames | yes | 4 of 5 | 116.9 | 46.8% |
+| Bug fixed (F) | old | 1 frame | no | 5 of 5 | 305.1 | 95.6% |
 
-Episode length and lap progress are interquartile means over the final 10% of training
-([`results/tables/deepracer_cells.csv`](../results/tables/deepracer_cells.csv)).
+Episode length and lap completed are averaged over the last 10% of training, using the
+interquartile mean across runs. The source is
+[`results/tables/deepracer_cells.csv`](../results/tables/deepracer_cells.csv).
 
-- With the bug, the five cells other than P end off-track in essentially every episode for the
-  whole run. With it fixed, 6.9% of episodes end off-track by the last 30K steps.
-- F pulls away from the control in the first 30K steps in every seed and passes 50 steps per
-  episode by 60–90K. The earliest any bugged run gets there is 240K.
-- Stacking frames barely helps while the bug is present, and the capacity control, which adds
-  network input without adding any speed information, does at least as well as real stacking.
-  That is the opposite of what my hypothesis predicted.
+![Episode length during training for all seven settings](../results/figures/deepracer_curves.png)
 
-### Replicating the bug where I control everything
+*The bottom right panel is the bug-fixed setting. It has its own y-axis because it goes so much
+higher than the rest.*
 
-To check that the bug, not something specific to DeepRacer, produces this, I added it back into
-the testbed as an off-by-default switch and ran 40 more runs. This follow-up was planned after
-seeing the DeepRacer result, so it is exploratory; its plan was committed before its data
-existed.
+Three things stand out.
 
-![Testbed replication of the bug](../results/exploratory/dones/e3_testbed.png)
+With the bug, nearly every episode ends with the car off the track, for the whole run, in every
+setting except the one with both the new reward and four frames. With the bug fixed, only 6.9%
+of episodes end off-track by the last 30K steps.
 
-| | Score (fraction of a strong reference) |
-|---|---|
-| speed hidden, correct flags | 0.629 |
-| speed hidden, bug | 0.328 |
-| speed recoverable from 4 frames, correct flags | 0.711 |
-| speed recoverable from 4 frames, bug | 0.350 |
+The bug-fixed runs separate from the original ones almost at once. All five are already ahead
+in the first 30K steps and pass 50 steps per episode by 60K to 90K. The earliest that any run
+with the bug gets there is 240K.
 
-The bug costs 0.30 of the reference score. Being able to see speed is worth 0.08. Ten seeds per
-arm, 95% intervals in [`results/exploratory/dones/`](../results/exploratory/dones/).
+Extra frames barely help while the bug is there. The setting that repeats one frame four
+times, which makes the input bigger without adding any information about speed, does at least
+as well as real frame stacking. My theory about speed predicted the opposite.
 
-### The registered predictions
+## The second environment
 
-Everything below was fixed in [`protocol/protocol.yaml`](../protocol/protocol.yaml) and tagged
-`prereg-v8` before any of these runs existed. Full clause-by-clause results are in
-[`results/summary.md`](../results/summary.md).
+To check that the bug causes this by itself, and not something particular to DeepRacer, I put
+it into the small racing environment behind a switch that is off by default. Then I trained 40
+more agents, 10 per setting.
 
-| Tier | Prediction | Outcome |
+I planned this check after seeing the DeepRacer result, so it does not count as a prediction
+made in advance. I did commit its plan before any of its runs existed.
+
+![Scores in the small racing environment, with and without the bug](../results/exploratory/dones/e3_testbed.png)
+
+| | Correct trainer | With the bug |
 |---|---|---|
-| Testbed | Speed matters only where it is hidden: effect absent at inertia 0, present at 0.75 and 0.96 | **Confirmed** |
-| Testbed | Ordered frames, an explicit speed input and a recurrent policy each beat the blind agent; repeated frames do not | Confirmed on all four; one secondary clause inconclusive |
-| Testbed | Two frames are enough: a step at k=2, then flat | Inconclusive. The gain arrives gradually by k=4 |
-| Testbed | Crash distance tracks the position of the first hard corner | **Refuted** (slope 0.55 against 0.8–1.2) |
-| CartPole, Acrobot, LunarLander | Removing velocities hurts | Confirmed in all three |
-| CartPole, Acrobot, LunarLander | Stacking restores full performance within ±5% | **Refuted** in CartPole and LunarLander, inconclusive in Acrobot |
-| DeepRacer | The four hypotheses (observability, reward, capacity, episode flags) | **Not testable**: the control reproduced the stall in 2 of 5 seeds, and 4 were required |
-| DeepRacer | Stall length predicted from measured car geometry | **Refuted** (predicted 10.8 steps, observed 43.0) |
+| Agent cannot see its speed | 0.629 | 0.328 |
+| Agent can work out its speed from 4 frames | 0.711 | 0.350 |
 
-![Testbed dose-response](../results/figures/testbed_t5_dose_response.png)
+The score is distance covered, as a fraction of what a strong reference driver covers. The bug
+costs 0.30. Being able to see speed is worth 0.08. The intervals are in
+[`results/exploratory/dones/`](../results/exploratory/dones/).
 
----
+## What I predicted and what happened
+
+I wrote these down, with the rules for judging them, in
+[`protocol/protocol.yaml`](../protocol/protocol.yaml) and tagged that commit `prereg-v8` before
+any of the runs existed. [`results/summary.md`](../results/summary.md) has every check in full.
+
+In the small racing environment:
+
+| I predicted | What happened |
+|---|---|
+| Seeing speed only helps where speed is actually hidden. In a version of the environment where the car responds instantly, there is nothing hidden, so extra frames should not help. | Right. |
+| Anything that reveals speed should help: four frames in order, speed given as an input, or a network with memory. The same frame four times should not. | Right on all four. A fifth, minor check on shuffled frames was inconclusive. |
+| Two frames are enough, and a third or fourth adds nothing. | Not supported. Two frames did no better than one, and the gain came gradually up to four. |
+| Agents that cannot see speed crash at the first hard corner, so moving the corner moves the crashes by the same distance. | Wrong. Crashes moved about half as far (a slope of 0.55, where I needed 0.8 to 1.2). |
+
+On CartPole, Acrobot and LunarLander:
+
+| I predicted | What happened |
+|---|---|
+| Hiding the velocities hurts. | Right in all three. |
+| Stacking frames gets back to within 5% of full performance. | Wrong in CartPole and LunarLander, inconclusive in Acrobot. |
+
+In DeepRacer:
+
+| I predicted | What happened |
+|---|---|
+| Each of four explanations for the stall (hidden speed, the reward, network size, the bug) predicts its own pattern across the seven settings. | Could not be tested formally. The original trainer had to stay stuck in 4 of 5 runs and did so in 2. |
+| Stuck episodes last as long as a car at top speed needs to reach the first corner too tight for it. From the car's measured turning circle, that is 10.8 steps. | Wrong. They last 43.0. |
+
+The figure below shows the first prediction in that list. The right panel is the one to read.
+"Inertia" is how much of the car's speed carries over from one step to the next, and each black
+dot is how much four frames add over one. At inertia 0 the car responds instantly and four
+frames add nothing. At 0.75 and 0.96 they help:
+
+![What four frames add over one, at three levels of inertia](../results/figures/testbed_t5_dose_response.png)
 
 ## Limits
 
-Read these before quoting the headline.
+The DeepRacer runs do not formally confirm anything. My rule, set in advance, was that the
+original trainer had to stay stuck in 4 of 5 runs, and it did in 2. I had measured the stall on
+a 300K-step run. Over 700K steps, two runs drifted out of it by themselves. By my own rule, every
+DeepRacer comparison is then a description of what happened, not a test.
 
-- **The DeepRacer tier confirms nothing in the registered sense.** Its control had to reproduce
-  the stall in 4 of 5 seeds and did so in 2. By the rule I wrote in advance, every DeepRacer
-  cell is then descriptive. The stall was calibrated on a 300K-step run; at 700K, two control
-  seeds drifted out of it.
-- **The episode-flag result rests on one cell at five seeds, plus a post-hoc replication.** The
-  effect is large and consistent, and it has a worked mechanism, but nothing here is a
-  confirmed test of it.
-- **Observability in DeepRacer is untested with correct flags, not refuted.** Every stacking,
-  capacity and reward cell ran with the bug. No cell crosses the fix with stacking or with the
-  new reward.
-- **Trained testbed agents sit well below what their observations allow.** With two ordered
-  frames the best policy found reaches 0.94 of the reference; PPO at the study budget reaches
-  0.63. The missing step at k=2 is a statement about learning in 1M steps, not about
-  information.
-- **Five seeds is few.** Intervals are bootstrap intervals on interquartile means, and the
-  minimum detectable effect was computed before launch.
-- **Frame stacking as a way to recover velocity is not new.** The contribution here is the
-  diagnosis and the protocol, not the mechanism.
+The bug result rests on one setting with five runs, plus a second-environment check that I
+planned after the fact. The effect is large, it shows up in every run, and I can explain how it
+works. It is still not a confirmed test.
 
----
+I did not show that hidden speed is unimportant in DeepRacer. Every setting that tested extra
+frames or the new reward also had the bug. I never combined the bug fix with either one.
 
-## How the study was run
+In the small environment, trained agents end up well short of what their inputs allow. With
+two frames the best policy I could find scores 0.94, and PPO with my training budget scores
+0.63. So "two frames did not help" says something about what PPO learns in 1M steps, not about
+what two frames contain.
 
-| Tier | What it is for | Size |
-|---|---|---|
-| **Testbed** | A minimal racing task where speed can be hidden, revealed or made irrelevant on demand. Before any agent trained, a gate computed the best achievable score for each observation class, so the instrument was validated against the whole policy class rather than a policy I wrote by hand. | 18 cells × 20 seeds |
-| **Benchmarks** | CartPole, Acrobot and LunarLander with velocities removed, at published hyperparameters. They answer the objection that the testbed was built to give its own answer. | 3 environments × 7 arms × 10 seeds |
-| **DeepRacer** | The original setting. Seven cells that separate the four hypotheses, with a control that must reproduce the stall and a positive control that must reproduce the recovery. | 7 cells × 5 seeds, 24.5M simulator steps |
+Five runs is few. I worked out before launching how big a difference five runs could detect,
+and the intervals in the result files are wide.
 
-One PPO implementation is shared by every tier, so the algorithm is never a difference between
-them.
+Stacking frames to recover velocity is a standard trick. What is mine here is the diagnosis
+and the way I tested it.
 
-**Pre-registration.** Cells, seeds, budgets, endpoints, thresholds, predictions and decision
-rules are generated into one file and tagged before any outcome run. The analysis refuses a
-protocol file that differs from the tagged one, and refuses any run whose configuration hash,
-budget, seed or launch commit does not match.
+## How the experiments were set up
 
-**Statistics.** Interquartile means with stratified-bootstrap intervals (10,000 resamples).
-Superiority and equivalence are separate tests with three outcomes each, so an underpowered
-equivalence test reads "inconclusive", never "refuted". Two Holm families; every other
-prediction is a conjunction of individually tested clauses.
+There are three groups of runs, and all of them use the same PPO code.
 
-**The instrument failed four times first.** Four earlier testbed designs each passed my
-reasoning and failed measurement: a memoryless blind policy survived, the corner arrived before
-the car reached speed, agents learned to idle below the limit, and a blind agent that mixes
-speeds at random matched a sighted one. Each time the check had covered policies I picked, not
-the policy class. That history is kept as data in
-[`results/revision_audit.csv`](../results/revision_audit.csv), and the voided runs are still in
-the repository.
+The small racing environment (360 runs: 18 settings, 20 runs each) is a minimal driving task
+where I can hide speed, reveal it, or make it irrelevant. Before training anything, I searched
+for the best score any policy could reach with each kind of input. That way I knew the
+environment really did reward seeing speed before I used it to test anything.
 
-Design documents: [the study design](specs/2026-09-27-observability-study-rev8-design.md),
-[the phase plans](plans/), [the exploratory plan](exploratory/2026-10-02-dones-mechanism.md),
-and [`DONE_STATE.md`](../DONE_STATE.md), which describes the whole project with a source for every
-number.
+The benchmarks (210 runs: 3 environments, 7 settings, 10 runs each) are CartPole, Acrobot and
+LunarLander with their velocities removed, trained with published hyperparameters. They are
+there because I built the small environment myself, and someone could fairly say I built it to
+agree with me.
 
----
+The DeepRacer group (35 runs, 24.5M simulator steps) is the original problem. Besides the
+settings that test each explanation, it has the original trainer, which had to get stuck
+again, and the new reward with four frames, which had to recover again.
 
-## The reward investigation
+I fixed everything in advance. The settings, random seeds, training lengths, what gets
+measured, the thresholds and the pass/fail rules are generated into one file, and that file is
+tagged before any run that counts. The analysis script refuses to run if the file differs from
+the tagged version, and it rejects any run whose configuration, length, seed or starting commit
+does not match.
 
-The first reward used progress *per step* as its main term:
+For the statistics I used interquartile means with bootstrap intervals from 10,000 resamples.
+"Better than" and "the same as" are separate tests, each with three possible answers. A
+comparison with too little data comes out as "inconclusive" and never as "wrong". Where one
+question involved several comparisons, I corrected for that with Holm's method.
+
+The small environment took several attempts. Four earlier designs each looked right to me and
+then failed when I measured them. In the first, an agent with no memory and no speed
+information survived anyway. In the second, the corner came before the car had built up speed.
+In the third, agents learned to crawl along below the speed limit. In the fourth, an agent
+that picked speeds at random did as well as one that could see its speed. Each time I had
+checked the design against policies I had thought of, and the trained agent found one I had
+not. The record of those attempts is in
+[`results/revision_audit.csv`](../results/revision_audit.csv), and their runs are still in the
+repository.
+
+The planning documents are here too: [the study design](specs/2026-09-27-observability-study-rev8-design.md),
+[the plans for each part](plans/), [the plan for the second-environment check](exploratory/2026-10-02-dones-mechanism.md)
+and [its report](exploratory/2026-10-02-dones-mechanism-report.md). [`DONE_STATE.md`](../DONE_STATE.md)
+describes the whole project and gives a source for every number.
+
+## The reward check
+
+The first reward was built mainly on progress per step:
 
 ```python
 progress_rate   = (progress / 100.0) / max(steps, 1)
 progress_reward = min(1.0, progress_rate * 200.0)      # = min(1, 2p/t)
 ```
 
-Replacing it with absolute progress plus milestone bonuses coincided with training recovering.
-My original write-up said the ratio "silently rewards crashing", because `p/t → 0` as episodes
-lengthen.
+When I replaced it with total progress plus bonuses at milestones, training recovered. My
+write-up at the time said the old reward "silently rewards crashing", on the argument that
+`p/t` shrinks towards zero as episodes get longer.
 
-That is not true. For an agent progressing at a steady rate, `p` is proportional to `t`, so
-`p/t` is constant. And every on-track reward is positive, so ending an episode forfeits all
-remaining reward.
+That argument is wrong. A car moving at a steady pace covers progress in proportion to time,
+so `p/t` stays constant. And every step on the track earns a positive reward, so ending an
+episode early gives up everything that would have come after.
 
-[`analysis/phase0_reward_analysis.py`](../analysis/phase0_reward_analysis.py) makes this concrete.
-It rolls out nine hand-specified driving behaviours, from fast and clean to crashing early, and
-ranks them by return under both rewards. Under the old reward the two crash behaviours rank 8th
-and 9th of 9. At the discount actually trained with, fast clean driving ranks first under both
-rewards. What changes the ranking is the discount factor, not the reward's shape (selected
-rows of the script's output; the last column of each pair is the rank of fast clean driving):
+[`analysis/phase0_reward_analysis.py`](../analysis/phase0_reward_analysis.py) checks this
+directly. It plays out nine fixed driving styles, from fast and clean to crashing early, and
+ranks them by total reward under both the old and the new reward. Under the old reward the two
+crashing styles rank 8th and 9th of 9. At the discount factor I trained with, fast clean
+driving ranks first under both rewards.
+
+What does change the ranking is the discount factor. These are selected rows of the script's
+output. In each pair of columns, the first is the winning style and the second is where fast
+clean driving ranks:
 
 ```
  gamma | old reward: winner   fast | new reward: winner   fast
@@ -211,64 +248,58 @@ rows of the script's output; the last column of each pair is the rank of fast cl
   0.95 | fast_clean              1 | fast_clean              1
 ```
 
-A second analysis ([`analysis/phase1_plateau_telemetry.py`](../analysis/phase1_plateau_telemetry.py))
-rules out training budget and hyperparameters as the difference between the two runs. That left
-frame stacking and the reward change confounded, which is what the study was designed to
-separate.
+A second script, [`analysis/phase1_plateau_telemetry.py`](../analysis/phase1_plateau_telemetry.py),
+rules out training length and hyperparameters as the difference between the stuck run and the
+recovered one. That left two changes I had made at the same time, the new reward and the extra
+frames, which is what the DeepRacer settings were designed to pull apart.
 
-One caveat: the new-reward column is computed on that reward's fallback path, without
-racing-line data. Code inspection suggests the original run trained on the same fallback, but
-that is not settled.
-
----
+One caveat. The new reward can use racing-line data, and the script scores it without that
+data. From reading the code, I believe the original run trained without it as well, but I have
+not confirmed that.
 
 ## The agent
 
-**Observation.** Up to four stacked frames, each a stereo pair of 120 × 160 grayscale camera
-images and a 64-beam LIDAR scan: 153,856 values at four frames.
+The input is up to four frames. Each frame is a stereo pair of 120 × 160 grayscale camera
+images and a 64-beam LIDAR scan, which comes to 153,856 numbers at four frames.
 
-**Actions.** 15 discrete actions: three speed tiers (0.5, 0.8, 1.2 m/s) crossed with steering
-from −30° to +30°, finer at higher speed.
+There are 15 actions: three speeds (0.5, 0.8 and 1.2 m/s), each with five steering angles. The
+steering range is ±30° at the lowest speed and narrows to ±10° at the highest.
 
-**Encoder.** Asymmetric, because cameras and LIDAR carry different information.
+The network handles the two sensors separately, because they carry different information. The
+LIDAR goes through two 1D convolutions and a linear layer to 32 numbers. Each camera image goes
+through two 2D convolutions with weights shared between the left and right eye, then two more
+over both eyes together, then a linear layer to 96 numbers. The 32 and the 96 are joined into
+128. The actor, with 15 outputs, and the critic each put their own 256-unit layer on top.
 
-- LIDAR: two 1D convolutions, then a linear layer to 32 dimensions.
-- Cameras: two 2D convolutions with weights shared between the left and right eye, two more
-  over the concatenated maps, then a linear layer to 96 dimensions.
-- The two are concatenated into a 128-dimensional latent. The actor (15 logits) and the critic
-  each put their own 256-unit hidden layer on top of it.
+PPO settings: learning rate 1e-4 with linear decay, γ = 0.99, λ = 0.95, clip 0.2, 512-step
+rollouts, 4 epochs, minibatch 128, gradient clipping at 0.5, entropy coefficient 0.015.
 
-**PPO.** Learning rate 1e-4 with linear annealing, γ = 0.99, λ = 0.95, clip 0.2, 512-step
-rollouts, 4 epochs, minibatch 128, gradient-norm clip 0.5, entropy coefficient 0.015.
-
-**Robustness.** The simulator runs as a separate container over ZMQ and fails often. Steps and
-resets are wrapped in retry-and-restart logic, runs checkpoint their full state, and a run
-resumed after a walltime limit continues its counters and refuses to resume as a different
+The simulator runs as a separate container and fails often. The trainer retries and restarts
+it when a step or reset fails, and saves its full state as it goes. A run that is cut off by
+the cluster's time limit resumes where it stopped, and refuses to resume under a different
 configuration.
-
----
 
 ## Before the study: the original agent
 
-These results came first and motivated everything above. They are background, not evidence:
-one seed, five evaluation episodes per cell, and all of them trained with the bug.
+These results came first and are why I started looking. They are background and not evidence:
+one training run, five evaluation episodes each, and all of it trained with the bug.
 
-Time trial, trained as a curriculum over three tracks:
+The time-trial agent was trained on three tracks in sequence:
 
-| Track | Mean progress | Laps |
+| Track | Lap completed (mean) | Full laps |
 |---|---|---|
-| reInvent2019_wide | 52.0% | 2 / 5 |
-| reInvent2019_track | 13.9% | 0 / 5 |
-| Vegas_track | 10.3% | 0 / 5 |
+| reInvent2019_wide | 52.0% | 2 of 5 |
+| reInvent2019_track | 13.9% | 0 of 5 |
+| Vegas_track | 10.3% | 0 of 5 |
 
-Object avoidance and head-to-bot, fine-tuned from the time-trial policy with a task-specific
-reward. Fine-tuning improved progress in 4 of 6 cells, by up to 30 points, and lowered it by 15
-points on the track the policy had trained on longest.
+I then fine-tuned that agent for two harder race types, avoiding obstacles and racing against
+another car, each with its own reward. Fine-tuning improved lap progress in 4 of the 6
+track-and-race combinations, by up to 30 points. It lowered progress by 15 points on the track
+the agent had trained on longest.
 
-![Evaluation matrix](../deepracer/plots/evaluation_matrix.png)
+![Lap progress by track and race type](../deepracer/plots/evaluation_matrix.png)
 
-| Race type | Recording |
-|---|---|
-| Time trial | [reInvent2019_wide](../deepracer/demos/time_trial/reInvent2019_wide/reInvent2019_wide-time_trial-ppo_agent-episode-0.mp4) |
-| Object avoidance | [reInvent2019_wide](../deepracer/demos/obstacle_avoidance/reInvent2019_wide/reInvent2019_wide-obstacle_avoidance-ppo_agent-episode-0.mp4) |
-| Head-to-bot | [reInvent2019_wide](../deepracer/demos/head_to_bot/reInvent2019_wide/reInvent2019_wide-head_to_bot-ppo_agent-episode-0.mp4) |
+Recordings on reInvent2019_wide:
+[time trial](../deepracer/demos/time_trial/reInvent2019_wide/reInvent2019_wide-time_trial-ppo_agent-episode-0.mp4),
+[object avoidance](../deepracer/demos/obstacle_avoidance/reInvent2019_wide/reInvent2019_wide-obstacle_avoidance-ppo_agent-episode-0.mp4),
+[head-to-bot](../deepracer/demos/head_to_bot/reInvent2019_wide/reInvent2019_wide-head_to_bot-ppo_agent-episode-0.mp4).
