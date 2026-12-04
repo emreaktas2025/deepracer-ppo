@@ -42,8 +42,15 @@ with the bug:   crash preferred  if  gamma * [V(s_0') - V(s_T+1)]  >  r_continue
 correct:        crash preferred  if  r_crash  >  r_continue + gamma * V(s_T+1)
 ```
 
+Both conditions are for the simple case where the critic's estimates for later steps are
+accurate. In practice the terms GAE carries over add to them.
+
 On a six-step test case, the advantage of the final, crashing step is −6.00 with correct flags
-and +1.47 with the bug. The fix is the `--fix-dones` option, which keeps the flag at 1.0.
+and +1.47 with the bug. Of that 7.47 shift, 4.95 is the value of the fresh start and 2.52 is
+advantage carried back from the next episode. The test case is built by hand: a critic that
+says 5 everywhere and a crash reward of −1. The real old reward gives a crash +0.001. I did not
+record the critic's values during the DeepRacer runs, so how often the condition held in
+training is not measured. The fix is the `--fix-dones` option, which keeps the flag at 1.0.
 
 I found the bug by accident while building the small racing environment. It went into the
 study as the last of four explanations to test.
@@ -55,7 +62,7 @@ leaves out are the 2-frame setting and the repeated-frame control.
 
 | Setting | Reward | Input | Bug | Runs that got unstuck | Episode length (steps) | Lap completed |
 |---|---|---|---|---|---|---|
-| Original trainer (C) | old | 1 frame | yes | 2 of 5 | 43.0 | 17.1% |
+| Old reward, 1 frame, bug left in (C) | old | 1 frame | yes | 2 of 5 | 43.0 | 17.1% |
 | 4 frames (A) | old | 4 frames | yes | 3 of 5 | 48.6 | 19.9% |
 | 2 frames (D) | old | 2 frames | yes | 3 of 5 | 51.4 | 21.3% |
 | Same frame 4 times (E) | old | 4 copies of 1 frame | yes | 4 of 5 | 58.9 | 25.2% |
@@ -64,8 +71,29 @@ leaves out are the 2-frame setting and the repeated-frame control.
 | Bug fixed (F) | old | 1 frame | no | 5 of 5 | 305.1 | 95.6% |
 
 Episode length and lap completed are averaged over the last 10% of training, using the
-interquartile mean across runs. The source is
+interquartile mean across runs (with five runs, the middle three). The source is
 [`results/tables/deepracer_cells.csv`](../results/tables/deepracer_cells.csv).
+
+A run counts as unstuck if two 30K-step windows in a row average more than 50 steps per
+episode, or if it rises by more than 15 steps from the first window to the last. Three runs
+counted as unstuck ended just below 50 steps.
+
+Setting C is not an exact repeat of the run where I first saw the stall. That run used a
+learning rate of 1.5e-4 and stopped at 300K steps. Every setting here uses 1e-4 and 700K.
+
+Compared with setting C, in episode steps, with the intervals from
+[`results/deepracer_verdicts.json`](../results/deepracer_verdicts.json):
+
+| Setting | Difference from C | Interval |
+|---|---|---|
+| 4 frames (A) | +5.6 | −17.0 to +23.9 |
+| 2 frames (D) | +8.5 | −19.9 to +28.0 |
+| Same frame 4 times (E) | +15.9 | −7.9 to +29.6 |
+| New reward (B) | −0.4 | −18.9 to +11.9 |
+| Bug fixed (F) | +262.1 | +236.5 to +283.4 |
+
+Only the bug fix has an interval that excludes zero. The new reward with four frames (P) was
+not part of this planned comparison.
 
 ![Episode length during training for all seven settings](../results/figures/deepracer_curves.png)
 
@@ -80,17 +108,23 @@ of episodes end off-track by the last 30K steps.
 
 The bug-fixed runs separate from the original ones almost at once. All five are already ahead
 in the first 30K steps and pass 50 steps per episode by 60K to 90K. The earliest that any run
-with the bug gets there is 240K.
+with the bug gets there is the window from 210K to 240K.
 
-Extra frames barely help while the bug is there. The setting that repeats one frame four
-times, which makes the input bigger without adding any information about speed, does at least
-as well as real frame stacking. My theory about speed predicted the opposite.
+The bug does not stop learning outright. Of the 30 runs with the bug, 17 passed 50 steps per
+episode in at least one window, the latest at 600K, and 25 were still improving at the end.
+So these runs show the bug making learning much slower and less reliable. They cannot show
+whether a stuck run would have stayed stuck with more training.
+
+With the bug there, extra frames make no difference I can measure. The setting that repeats
+one frame four times, which makes the input bigger without adding any information about speed,
+is no worse than real frame stacking. My theory about speed predicted it would be.
 
 ## The second environment
 
-To check that the bug causes this by itself, and not something particular to DeepRacer, I put
-it into the small racing environment behind a switch that is off by default. Then I trained 40
-more agents, 10 per setting.
+To check whether the bug does this somewhere other than DeepRacer, I put it into the small
+racing environment behind a switch that is off by default. That makes four settings of 10 runs
+each. The 20 runs with the correct trainer repeat runs from the main study and reproduce them
+exactly, so 20 runs were new.
 
 I planned this check after seeing the DeepRacer result, so it does not count as a prediction
 made in advance. I did commit its plan before any of its runs existed.
@@ -103,21 +137,27 @@ made in advance. I did commit its plan before any of its runs existed.
 | Agent can work out its speed from 4 frames | 0.711 | 0.350 |
 
 The score is distance covered, as a fraction of what a strong reference driver covers. The bug
-costs 0.30. Being able to see speed is worth 0.08. The intervals are in
-[`results/exploratory/dones/`](../results/exploratory/dones/).
+costs 0.30 with one frame (95% interval 0.27 to 0.33) and 0.36 with four (0.32 to 0.39). Being
+able to see speed is worth 0.08 (0.04 to 0.12). The source is
+[`results/exploratory/dones/e3_differences.csv`](../results/exploratory/dones/e3_differences.csv).
+
+Two things differ from DeepRacer. A crash here scores zero, where the test case above uses a
+penalty. And the correct trainer here carries value past an episode that runs out of time,
+where my DeepRacer fix treats running out of time as an ending.
 
 ## What I predicted and what happened
 
 I wrote these down, with the rules for judging them, in
 [`protocol/protocol.yaml`](../protocol/protocol.yaml) and tagged that commit `prereg-v8` before
-any of the runs existed. [`results/summary.md`](../results/summary.md) has every check in full.
+any of the 605 runs reported here. Earlier versions of the design had already produced results,
+which the set-up section below describes. [`results/summary.md`](../results/summary.md) has every check in full.
 
 In the small racing environment:
 
 | I predicted | What happened |
 |---|---|
 | Seeing speed only helps where speed is actually hidden. In a version of the environment where the car responds instantly, there is nothing hidden, so extra frames should not help. | Right. |
-| Anything that reveals speed should help: four frames in order, speed given as an input, or a network with memory. The same frame four times should not. | Right on all four. A fifth, minor check on shuffled frames was inconclusive. |
+| Anything that reveals speed should help: four frames in order, speed given as an input, or a network with memory. The same frame four times should not. | Right on all four. A fifth check on shuffled frames was inconclusive, which makes the registered verdict for this prediction "inconclusive". |
 | Two frames are enough, and a third or fourth adds nothing. | Not supported. Two frames did no better than one, and the gain came gradually up to four. |
 | Agents that cannot see speed crash at the first hard corner, so moving the corner moves the crashes by the same distance. | Wrong. Crashes moved about half as far (a slope of 0.55, where I needed 0.8 to 1.2). |
 
@@ -128,14 +168,18 @@ On CartPole, Acrobot and LunarLander:
 | Hiding the velocities hurts. | Right in all three. |
 | Stacking frames gets back to within 5% of full performance. | Wrong in CartPole and LunarLander, inconclusive in Acrobot. |
 
+Each benchmark prediction also had two smaller parts, about repeated and shuffled frames. They
+came out mixed, and all of them are in [`results/summary.md`](../results/summary.md).
+
 In DeepRacer:
 
 | I predicted | What happened |
 |---|---|
 | Each of four explanations for the stall (hidden speed, the reward, network size, the bug) predicts its own pattern across the seven settings. | Could not be tested formally. The original trainer had to stay stuck in 4 of 5 runs and did so in 2. |
-| Stuck episodes last as long as a car at top speed needs to reach the first corner too tight for it. From the car's measured turning circle, that is 10.8 steps. | Wrong. They last 43.0. |
+| Stuck episodes last as long as a car at top speed needs to reach the first corner too tight for it. From the car's measured turning circle, that is 10.8 steps. | Wrong. They last 43.0 averaged over the middle three runs, and about 31 in the runs that stayed flat. |
 
-The figure below shows the first prediction in that list. The right panel is the one to read.
+The figure below shows the first prediction for the small racing environment. The right panel
+is the one to read.
 "Inertia" is how much of the car's speed carries over from one step to the next, and each black
 dot is how much four frames add over one. At inertia 0 the car responds instantly and four
 frames add nothing. At 0.75 and 0.96 they help:
@@ -150,8 +194,13 @@ a 300K-step run. Over 700K steps, two runs drifted out of it by themselves. By m
 DeepRacer comparison is then a description of what happened, not a test.
 
 The bug result rests on one setting with five runs, plus a second-environment check that I
-planned after the fact. The effect is large, it shows up in every run, and I can explain how it
-works. It is still not a confirmed test.
+planned after the fact. The effect is large, it shows up in every run, and the arithmetic of
+the bug gives a reason for it. It is still not a confirmed test, and the bug has not been put
+into the CartPole, Acrobot or LunarLander runs at all.
+
+The stall as I first saw it was not reproduced. That run was 300K steps with a higher learning
+rate. In the 700K runs here, setting C stayed flat in two runs, rose a little in a third and
+got unstuck in two.
 
 I did not show that hidden speed is unimportant in DeepRacer. Every setting that tested extra
 frames or the new reward also had the bug. I never combined the bug fix with either one.
@@ -162,16 +211,22 @@ two frames the best policy I could find scores 0.94, and PPO with my training bu
 what two frames contain.
 
 Five runs is few. I worked out before launching how big a difference five runs could detect,
-and the intervals in the result files are wide.
+but I had to guess how much runs vary from one to the next, because I had only one earlier
+run. My widest guess was a spread of 5.6 steps. The spread across setting C's five runs was
+16.3. So the study could detect much less than that calculation said. Intervals from five
+runs also tend to come out narrower than they should.
 
 Stacking frames to recover velocity is a standard trick. What is mine here is the diagnosis
 and the way I tested it.
 
 ## How the experiments were set up
 
-There are three groups of runs, and all of them use the same PPO code.
+There are three groups of runs, and all of them share the same PPO core. The benchmark runs
+use the published settings for each environment, which differ in details such as value
+clipping.
 
-The small racing environment (360 runs: 18 settings, 20 runs each) is a minimal driving task
+The small racing environment (360 runs: 18 settings, 20 runs each; three settings repeat
+another one and reproduce it exactly, so 300 runs are distinct) is a minimal driving task
 where I can hide speed, reveal it, or make it irrelevant. Before training anything, I searched
 for the best score any policy could reach with each kind of input. That way I knew the
 environment really did reward seeing speed before I used it to test anything.
@@ -185,19 +240,29 @@ The DeepRacer group (35 runs, 24.5M simulator steps) is the original problem. Be
 settings that test each explanation, it has the original trainer, which had to get stuck
 again, and the new reward with four frames, which had to recover again.
 
-I fixed everything in advance. The settings, random seeds, training lengths, what gets
-measured, the thresholds and the pass/fail rules are generated into one file, and that file is
-tagged before any run that counts. The analysis script refuses to run if the file differs from
+For these 605 runs I fixed everything in advance. The settings, random seeds, training
+lengths, what gets measured, the thresholds and the pass/fail rules are generated into one
+file, and that file is tagged before any run that counts. The tag is my own and sits in this
+repository; nobody else held it. The analysis script refuses to run if the file differs from
 the tagged version, and it rejects any run whose configuration, length, seed or starting commit
 does not match.
 
-For the statistics I used interquartile means with bootstrap intervals from 10,000 resamples.
-"Better than" and "the same as" are separate tests, each with three possible answers. A
-comparison with too little data comes out as "inconclusive" and never as "wrong". Where one
-question involved several comparisons, I corrected for that with Holm's method.
+For the statistics I used interquartile means with bootstrap intervals from 10,000 resamples
+(2,000 for the corner-position slope). "Better than" and "the same as" are separate tests,
+each with three possible answers. A comparison with too little data comes out as
+"inconclusive" and never as "wrong". Two sets of comparisons were declared as families and
+corrected with Holm's method: the five DeepRacer settings against C, and three ways of
+revealing speed in the small environment. Every other prediction is a list of parts that must
+all hold, with no correction.
 
-The small environment took several attempts. Four earlier designs each looked right to me and
-then failed when I measured them. In the first, an agent with no memory and no speed
+The small environment took several attempts, and the design as a whole went through eight
+versions. Four of those came after I had seen results from an earlier one. One earlier
+version was run in full: 170 runs, which showed no benefit from seeing speed. I voided it
+because no agent in it crashed, so it could not test a theory about crashing. That is a
+judgement made after seeing a result I did not expect, and the runs are kept in
+[`deepracer/sweeps/void-revision5/`](../deepracer/sweeps/void-revision5/) so it can be checked.
+
+Four earlier designs each looked right to me and then failed when I measured them. In the first, an agent with no memory and no speed
 information survived anyway. In the second, the corner came before the car had built up speed.
 In the third, agents learned to crawl along below the speed limit. In the fourth, an agent
 that picked speeds at random did as well as one that could see its speed. Each time I had
@@ -231,8 +296,10 @@ episode early gives up everything that would have come after.
 [`analysis/phase0_reward_analysis.py`](../analysis/phase0_reward_analysis.py) checks this
 directly. It plays out nine fixed driving styles, from fast and clean to crashing early, and
 ranks them by total reward under both the old and the new reward. Under the old reward the two
-crashing styles rank 8th and 9th of 9. At the discount factor I trained with, fast clean
-driving ranks first under both rewards.
+crashing styles rank 8th and 9th of 9 on total reward. At the discount factor I trained with,
+fast clean driving ranks first under both rewards and crashing early still ranks last, but
+crashing mid-lap rises to 3rd of 9 under the old reward, because a discount of 0.99 barely
+sees past 100 steps.
 
 What does change the ranking is the discount factor. These are selected rows of the script's
 output. In each pair of columns, the first is the winning style and the second is where fast
@@ -249,9 +316,11 @@ clean driving ranks:
 ```
 
 A second script, [`analysis/phase1_plateau_telemetry.py`](../analysis/phase1_plateau_telemetry.py),
-rules out training length and hyperparameters as the difference between the stuck run and the
-recovered one. That left two changes I had made at the same time, the new reward and the extra
-frames, which is what the DeepRacer settings were designed to pull apart.
+compared the stuck run with the recovered one. At the time I read it as ruling out training
+length and hyperparameters. It does not. It compares one run with one run, the two used
+different learning rates and lengths, and the logs it reads are not in this repository, so it
+cannot be re-run from here. The DeepRacer settings were designed to pull apart the two changes
+I was sure about, the new reward and the extra frames.
 
 One caveat. The new reward can use racing-line data, and the script scores it without that
 data. From reading the code, I believe the original run trained without it as well, but I have
@@ -295,9 +364,10 @@ The time-trial agent was trained on three tracks in sequence:
 | Vegas_track | 10.3% | 0 of 5 |
 
 I then fine-tuned that agent for two harder race types, avoiding obstacles and racing against
-another car, each with its own reward. Fine-tuning improved lap progress in 4 of the 6
-track-and-race combinations, by up to 30 points. It lowered progress by 15 points on the track
-the agent had trained on longest.
+another car, each with its own reward. After fine-tuning, lap progress was higher in 4 of the 6
+track-and-race combinations, by up to 30 points, and 15 points lower for head-to-bot on
+reInvent2019_wide.
+With five episodes from one training run, these are not reliable differences.
 
 ![Lap progress by track and race type](../deepracer/plots/evaluation_matrix.png)
 
