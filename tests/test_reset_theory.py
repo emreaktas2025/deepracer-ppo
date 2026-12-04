@@ -11,6 +11,7 @@ import torch
 from analysis.reset_theory import (
     ResetMDP, action_values, ending_discount, optimal, policy_value, sprint_or_cruise, sprint_threshold,
 )
+from benchmarks.train import keep_channel
 from src.ppo_core import compute_gae
 
 LEAKS = (0.0, 0.5, 1.0)
@@ -155,3 +156,55 @@ def test_with_equal_rewards_sprinting_only_ties_at_full_leak():
     assert sprint_threshold(1.0, 0.98) == pytest.approx(1.0)
     Q = action_values(sprint_or_cruise(1.0, 0.98), policy_value(sprint_or_cruise(1.0, 0.98), np.array([[0.5, 0.5]]), 1.0), 1.0)
     assert Q[0, 0] == pytest.approx(Q[0, 1])
+
+
+def gae_keeping(channel: str, batch: dict, values: np.ndarray, leak: float, gamma: float, lam: float):
+    """`gae_on` with one of the leak's two channels kept, split by the trainer's own function."""
+    v = torch.tensor(values)
+    rewards, dones, last_done = keep_channel(
+        channel, batch['rewards'], v[batch['states']], batch['dones'] * (1.0 - leak), v[batch['last_state']],
+        batch['last_done'] * (1.0 - leak), batch['dones'] * leak, batch['last_done'] * leak, gamma)
+    return compute_gae(rewards, v[batch['states']], dones, v[batch['last_state']], last_done, gamma, lam)[0].numpy()
+
+
+def by_pair(mdp: ResetMDP, batch: dict, x: np.ndarray):
+    """(state, action, the values of x at the steps where that pair was taken), tail dropped."""
+    s, a, x = batch['states'][:-200], batch['actions'][:-200], x[:-200]
+    return [(i, j, x[(s == i) & (a == j)]) for i in range(mdp.R.shape[0]) for j in range(mdp.R.shape[1])]
+
+
+def test_the_value_channel_alone_changes_the_problem_being_solved():
+    """With the reset problem's own value as critic, the value channel's advantages average to
+    that problem's advantages. So the change of objective comes through this channel. Every
+    step pays 2 more than in the other tests, so a fresh start is worth a lot and the two
+    problems' advantages are far apart."""
+    mdp = random_mdp(seed=7)
+    mdp.R = mdp.R + 2.0
+    policy = random_policy(mdp, seed=8)
+    batch = rollout(mdp, policy, steps=60_000, seed=9)
+    V = policy_value(mdp, policy, leak=1.0)
+    A_reset = action_values(mdp, V, 1.0) - V[:, None]
+    A_episodic = action_values(mdp, policy_value(mdp, policy, 0.0), 0.0) - policy_value(mdp, policy, 0.0)[:, None]
+    far = 0.0
+    for s, a, sample in by_pair(mdp, batch, gae_keeping('value', batch, V, 1.0, mdp.gamma, lam=0.95)):
+        se = sample.std() / np.sqrt(len(sample))
+        assert abs(sample.mean() - A_reset[s, a]) < 8 * se
+        far = max(far, abs(sample.mean() - A_episodic[s, a]) / se)
+    assert far > 15                                                       # and they are not the episodic ones
+
+
+def test_the_trace_channel_alone_adds_noise_and_no_bias_when_the_critic_is_right():
+    """Each advantage carried back from the next episode averages to zero given where that
+    episode starts, if the critic is the true episodic value. So the trace channel leaves the
+    expected advantage alone and only widens its spread. With a wrong critic this no longer
+    holds exactly."""
+    mdp = random_mdp(seed=7)
+    policy = random_policy(mdp, seed=8)
+    batch = rollout(mdp, policy, steps=60_000, seed=9)
+    V = policy_value(mdp, policy, leak=0.0)
+    A_episodic = action_values(mdp, V, 0.0) - V[:, None]
+    correct = by_pair(mdp, batch, gae_keeping('both', batch, V, 0.0, mdp.gamma, lam=0.95))
+    leaking = by_pair(mdp, batch, gae_keeping('trace', batch, V, 1.0, mdp.gamma, lam=0.95))
+    for (s, a, clean), (_, _, noisy) in zip(correct, leaking):
+        assert abs(noisy.mean() - A_episodic[s, a]) < 8 * noisy.std() / np.sqrt(len(noisy))
+        assert noisy.var() > clean.var()

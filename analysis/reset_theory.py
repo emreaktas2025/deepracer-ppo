@@ -12,7 +12,7 @@ place of 0. This is White's transition-based discount (ICML 2017) with one numbe
 Everything below is exact linear algebra for that problem on a tabular MDP. `tests/
 test_reset_theory.py` checks that the study's own `compute_gae` agrees with it.
 
-Three consequences, each a function or a test here:
+Four consequences, each a function or a test here:
 
 1. Fresh-start bonus. For any policy,
        V_leak(s) = V_episodic(s) + leak * E[gamma^T | s] * V_leak(start)
@@ -27,6 +27,12 @@ Three consequences, each a function or a test here:
 
 3. A threshold. Where ending the episode pays more now than carrying on (`sprint_or_cruise`),
    the best policy flips at a leak that can be written down (`sprint_threshold`).
+
+4. Two channels. At an ending the leak gives the last step two things from the next
+   episode: `leak * gamma * V(start)` in its TD error, and `leak * gamma * lambda` times the
+   next episode's advantage. The first is what changes the problem (points 1 to 3 follow from
+   it alone). The second averages to zero when the critic is right, so it adds noise to the
+   advantage and no bias. `benchmarks.train.keep_channel` separates them.
 
 These are statements about which policy is best and what the critic is regressed onto. They
 are not a proof of what PPO converges to.

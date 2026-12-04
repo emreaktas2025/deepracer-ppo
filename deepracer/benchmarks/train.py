@@ -39,7 +39,8 @@ otherwise matches:
   Acrobot zoo recipe already does by default (`zoo['normalize'] = True`).
 
 The reset study adds one dial, `reset_leak` (see `episode_end_inputs` and
-analysis/reset_theory.py). At its default of 0 this trainer is unchanged.
+analysis/reset_theory.py), and `channel`, which keeps one of the leak's two parts
+(`keep_channel`). At a leak of 0 this trainer is unchanged.
 """
 from __future__ import annotations
 
@@ -69,6 +70,11 @@ class BenchResult:
     episode_end_steps: list = field(default_factory=list)
     global_steps: int = 0
     eval_returns: list = field(default_factory=list)
+    # once per update, feed-forward arms only: the policy's entropy after the update, and the
+    # critic's mean value over the first and over the last states of episodes in the rollout
+    entropy: list = field(default_factory=list)
+    start_values: list = field(default_factory=list)
+    end_values: list = field(default_factory=list)
 
 
 def final_window_mean_return(result: BenchResult, total_timesteps: int, fraction: float = 0.1) -> float:
@@ -119,6 +125,34 @@ def episode_end_inputs(rew: torch.Tensor, te: np.ndarray, tr: np.ndarray, v_fina
     done = torch.tensor(te | tr, dtype=torch.float32)
     leaking = done if everywhere else torch.tensor(te, dtype=torch.float32)
     return rew, done - leak * leaking
+
+
+CHANNELS = ('both', 'value', 'trace')
+
+
+def keep_channel(channel: str, rewards: torch.Tensor, values: torch.Tensor, dones: torch.Tensor,
+                 last_value: torch.Tensor, last_done: torch.Tensor, leaked: torch.Tensor,
+                 last_leaked: torch.Tensor, gamma: float) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Keep one of the two things the leak does at an ending: (rewards, dones, last_done) for GAE.
+
+    With flag `1 - leak`, GAE gives the last step of an episode two things from the next one:
+    `leak * gamma * V(start)` in its TD error (the value channel), and `leak * gamma * lambda`
+    times the next episode's advantage (the trace channel). `leaked` is laid out like `dones`
+    and holds the leak at each ending: 1 minus the flag where an episode ended, else 0.
+
+      'value'  pay the start value as reward and restore the flag to 1, so nothing is carried back
+      'trace'  keep the flag and take the start value back out of the reward
+      'both'   the leak as it is
+
+    Only meaningful where the leak applies at real endings ('terminations'): at a time-out
+    the leak also removes part of the cut-off state's value, which is neither channel.
+    """
+    if channel == 'both':
+        return rewards, dones, last_done
+    start_value = gamma * torch.cat([leaked[1:], last_leaked[None]]) * torch.cat([values[1:], last_value[None]])
+    if channel == 'value':
+        return rewards + start_value, dones + leaked, last_done + last_leaked
+    return rewards - start_value, dones, last_done
 
 
 def gru_segments(done_col: torch.Tensor) -> list[tuple[int, int]]:
@@ -275,13 +309,32 @@ def evaluate_policy(name: str, arm: str, agent, obs_rms, seed: int, n_episodes: 
     return returns
 
 
+def start_and_end_values(values: torch.Tensor, started: torch.Tensor, last_started: torch.Tensor) -> tuple:
+    """The critic's mean value over the first states of episodes and over their last states, in
+    one rollout; None where there are none. `started` is laid out like `dones`."""
+    first = started > 0.5
+    last = torch.cat([first[1:], last_started[None] > 0.5])
+    mean = lambda mask: float(values[mask].mean()) if bool(mask.any()) else None      # noqa: E731
+    return mean(first), mean(last)
+
+
+def _gae_inputs(channel, st, last_value, last_done, last_leaked, gamma):
+    rewards, dones, last_done = keep_channel(channel, st['rewards'], st['values'], st['dones'], last_value,
+                                             last_done, st['leaked'], last_leaked, gamma)
+    return rewards, st['values'], dones, last_value, last_done
+
+
 def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None = None,
                     reward_normalize: bool | None = None, eval_episodes: int = 0, *,
-                    reset_leak: float = 0.0, leak_at: str = 'all', spec: dict | None = None) -> BenchResult:
+                    reset_leak: float = 0.0, leak_at: str = 'all', channel: str = 'both',
+                    spec: dict | None = None) -> BenchResult:
     """`spec` replaces the `ENV_SPECS[name]` entry, for environments outside the registered
-    grid. `reset_leak` and `leak_at` are described in `episode_end_inputs`."""
+    grid. `reset_leak` and `leak_at` are described in `episode_end_inputs`, `channel` in
+    `keep_channel`."""
     if not 0.0 <= reset_leak <= 1.0 or leak_at not in LEAK_AT:
         raise ValueError(f'reset_leak must be in [0, 1] and leak_at one of {LEAK_AT}')
+    if channel not in CHANNELS or (channel != 'both' and leak_at != 'terminations'):
+        raise ValueError(f"channel must be one of {CHANNELS}, and one channel alone needs leak_at='terminations'")
     spec = ENV_SPECS[name] if spec is None else spec
     z, a = spec['zoo'], ARMS[arm]
     if a['policy'] == 'gru' and reset_leak != 0.0:
@@ -300,7 +353,7 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
     optimizer = torch.optim.Adam(agent.parameters(), lr=z['learning_rate'], eps=1e-5)
     result = BenchResult()
     obs = torch.tensor(vec.reset())
-    next_done = torch.zeros(B)
+    next_done = next_leaked = torch.zeros(B)
     hidden = torch.zeros(1, B, z['hidden']) if gru else None
     n_updates = max(1, total // (T * B))
     # SB3's PPO value loss is F.mse_loss(...) with no 1/2 factor, while
@@ -317,7 +370,7 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
         frac = 1.0 - update / n_updates
         optimizer.param_groups[0]['lr'] = z['learning_rate'] * (frac if z['lr_linear'] else 1.0)
         clip = z['clip_range'] * (frac if z['clip_linear'] else 1.0)
-        buf = {k: [] for k in ('obs', 'actions', 'logprobs', 'rewards', 'dones', 'values')}
+        buf = {k: [] for k in ('obs', 'actions', 'logprobs', 'rewards', 'dones', 'values', 'leaked')}
         if gru:
             buf['hiddens'] = []
         for _ in range(T):
@@ -335,7 +388,7 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
                            else agent.get_value(torch.tensor(final_obs[m]))),
                 z['gamma'], reset_leak, leak_at)
             for k, v in (('obs', obs), ('actions', action), ('logprobs', logp), ('rewards', rew),
-                         ('dones', next_done), ('values', value.reshape(-1))):
+                         ('dones', next_done), ('values', value.reshape(-1)), ('leaked', next_leaked)):
                 buf[k].append(v)
             result.global_steps += B
             for e in eps:
@@ -343,11 +396,11 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
                 result.episode_end_steps.append(result.global_steps)
             if gru:
                 hidden = new_hidden * (1.0 - flag).view(1, B, 1)       # zero state at episode starts
-            obs, next_done = torch.tensor(nobs), flag
+            obs, next_done, next_leaked = torch.tensor(nobs), flag, torch.tensor(te | tr, dtype=torch.float32) - flag
         with torch.no_grad():
             last_value = (agent.value_of(obs, hidden) if gru else agent.get_value(obs)).reshape(-1)
         st = {k: torch.stack(v) for k, v in buf.items()}
-        adv, ret = compute_gae(st['rewards'], st['values'], st['dones'], last_value, next_done,
+        adv, ret = compute_gae(*_gae_inputs(channel, st, last_value, next_done, next_leaked, z['gamma']),
                                z['gamma'], z['gae_lambda'])
         cfg = PPOConfig(clip_coef=clip, ent_coef=z['ent_coef'], vf_coef=vf_coef,
                         max_grad_norm=z['max_grad_norm'], num_epochs=z['n_epochs'],
@@ -356,10 +409,13 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
         if gru:
             _gru_update(agent, optimizer, st, adv, ret, cfg)
         else:
-            ppo_update(agent, optimizer, {
+            stats = ppo_update(agent, optimizer, {
                 'obs': st['obs'].reshape(T * B, -1), 'actions': st['actions'].reshape(-1),
                 'logprobs': st['logprobs'].reshape(-1), 'advantages': adv.reshape(-1),
                 'returns': ret.reshape(-1), 'values': st['values'].reshape(-1)}, cfg)
+            result.entropy.append(stats['entropy'])
+            start, end = start_and_end_values(st['values'], st['dones'] + st['leaked'], next_done + next_leaked)
+            result.start_values.append(start); result.end_values.append(end)
     if eval_episodes > 0:
         result.eval_returns = evaluate_policy(name, arm, agent, vec.obs_rms if normalize else None,
                                               seed, eval_episodes, spec)
