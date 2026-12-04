@@ -10,7 +10,7 @@ traces to the spec and plan, not to the implementation: `testbed/env.py` is verb
 Task 7 code block.
 
 All numbers here are `[observed]`, measured during the final whole-branch review of commit
-`432b224`, and reproducible from the committed code.
+`335aae4`, and reproducible from the committed code.
 
 ---
 
@@ -145,7 +145,7 @@ Either decision needs a sentence in the write-up.
 The engineering underneath these findings was independently verified during the final review:
 
 - The PPO extraction is **bit-for-bit behaviour-preserving**: the pre-extraction update rule was
-  reconstructed from `9f6e71e` and run against `ppo_core.ppo_update` on an identical seeded
+  reconstructed from `a93c91d` and run against `ppo_core.ppo_update` on an identical seeded
   fixture, giving **max parameter difference 0.0** and all six stats identical to 1e-12. A
   differential test now pins this permanently (`tests/test_ppo_core.py`).
 - `ppo_core.py` is the only PPO implementation in the repository.

@@ -6,9 +6,9 @@
 
 | commit | content |
 |---|---|
-| `f321b43` | `testbed(train)`: the off-by-default `archived_dones_bug` flag, with a pre-flag golden and its tests |
-| `f1b5a37` | `analysis(exploratory)`: `analysis/exploratory_dones.py` (e1, e2, e3-run, e3-analyse) and its tests |
-| `5da26da` | `results(exploratory)`: the E1 and E2 outputs in `results/exploratory/dones/` |
+| `3d96f73` | `testbed(train)`: the off-by-default `archived_dones_bug` flag, with a pre-flag golden and its tests |
+| `d53c6e8` | `analysis(exploratory)`: `analysis/exploratory_dones.py` (e1, e2, e3-run, e3-analyse) and its tests |
+| `e242aea` | `results(exploratory)`: the E1 and E2 outputs in `results/exploratory/dones/` |
 
 This report is not committed.
 

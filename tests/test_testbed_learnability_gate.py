@@ -1,5 +1,5 @@
 """
-As in ceiling_search.py (f42a277), a raw cache entry in
+As in ceiling_search.py (73ca17d), a raw cache entry in
 learnability_gate.py must carry a `provenance` fingerprint (the adopted
 overrides, base config, budget, seed and train() hyperparameters) and a
 cached record whose provenance doesn't match the current run must raise
@@ -195,7 +195,7 @@ def test_gate_refuses_an_adopted_file_without_the_dominance_rule(tmp_path, monke
 
 def test_gate_refuses_the_committed_pre_dominance_verdict(tmp_path, monkeypatch):
     import subprocess
-    old = subprocess.run(['git', 'show', '724fe6d:results/ceiling_gate_adopted.json'],
+    old = subprocess.run(['git', 'show', '4ce328a:results/ceiling_gate_adopted.json'],
                          capture_output=True, text=True, check=True,
                          cwd=learnability_gate._REPO).stdout
     results = tmp_path / 'results'

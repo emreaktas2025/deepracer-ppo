@@ -342,10 +342,10 @@ def test_check_gate_inputs_refuses_a_learnability_ceiling_other_than_the_dominat
 
 
 def test_check_gate_inputs_refuses_the_pre_dominance_adopted_verdict(results):
-    # 724fe6d committed the first search's verdict, adopted on RAW ceilings
+    # 4ce328a committed the first search's verdict, adopted on RAW ceilings
     # before the dominance rule existed: it records no ceiling_rule.
     old = json.loads(subprocess.run(
-        ['git', 'show', '724fe6d:results/ceiling_gate_adopted.json'], capture_output=True,
+        ['git', 'show', '4ce328a:results/ceiling_gate_adopted.json'], capture_output=True,
         text=True, check=True, cwd=sweep._TESTBED_ROOT.parent).stdout)
     assert 'ceiling_rule' not in old
     _, learn, power = _triple(results)

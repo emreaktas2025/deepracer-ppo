@@ -32,7 +32,7 @@ FIXTURE_SHA = 'f' * 40            # a session git_sha the fake git treats as des
 def _no_deviations(tmp_path):
     """An empty deviations log. These tests exercise other behaviour; the
     real protocol/deviations.yaml records the geometry input after the freeze
-    (commit 30f3ea3), which would make every geometry-less fixture refuse."""
+    (commit 6aefba7), which would make every geometry-less fixture refuse."""
     p = tmp_path / 'no_deviations.yaml'
     p.write_text('[]\n', encoding='utf-8')
     return p
