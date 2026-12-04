@@ -1,0 +1,18 @@
+# Everything needed for the tests, the analysis, and the small-environment and benchmark runs.
+# Python 3.12. These are the versions installed on the machine that made those runs and the
+# analysis. The DeepRacer runs were made on a cluster whose package versions were not recorded.
+--index-url https://download.pytorch.org/whl/cpu
+--extra-index-url https://pypi.org/simple
+numpy==2.2.4
+torch==2.11.0
+gymnasium==1.1.1
+swig==4.5.0
+box2d-py==2.3.5
+pygame==2.6.1
+PyYAML==6.0.3
+matplotlib==3.10.1
+tensorboard==2.20.0
+loguru==0.7.3
+munch==4.0.0
+pyzmq==26.3.0
+pytest==9.1.1

@@ -180,15 +180,19 @@ rollouts, 4 epochs, minibatch 128.
 ## Running it
 
 The raw record of every run is committed, so everything except re-running DeepRacer works on
-any machine with Python.
+any machine with Python 3.12.
 
 ```bash
-cd deepracer && conda env create -f environment.yaml && cd ..
-conda activate deepracer
+python -m pip install -r requirements.txt
 ```
 
+[`requirements.txt`](requirements.txt) pins every package. To check it, I installed it into an
+empty environment, ran the tests, and re-ran two of the saved CartPole runs. Both came out
+identical to the saved records. That was on the same machine that made the runs; I have not
+checked another one.
+
 ```bash
-python -m pytest -m "not slow" tests           # 624 tests, about 1.5 minutes
+python -m pytest -m "not slow" tests           # 628 tests, about 2 minutes
 python analysis/phase0_reward_analysis.py      # the reward check, under a second
 python -m analysis.all                         # rebuilds every table in results/
 python -m analysis.figures                     # the figures
@@ -221,7 +225,7 @@ analysis/               one script per result
 protocol/               the predictions and rules, frozen before the runs
 results/                generated tables and figures
 tests/                  one file per module
-docs/                   the detailed write-up, design notes and plans
+docs/                   the detailed write-up, design notes and plans (map in docs/README.md)
 ```
 
 ## Notes
@@ -239,4 +243,4 @@ and a few unrelated files removed. That changes commit ids, so
 [`protocol/commit-map.tsv`](protocol/commit-map.tsv) maps the ids stored in the run records to
 the ids here.
 
-A paper on the study is in progress. The code is under the [MIT license](LICENSE).
+The code is under the [MIT license](LICENSE). To cite it, see [`CITATION.cff`](CITATION.cff).

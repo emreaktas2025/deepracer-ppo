@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this code or these run records, please cite the repository."
+type: software
+title: "deepracer-ppo: why a PPO agent got stuck, and the reset bug behind it"
+authors:
+  - family-names: Aktas
+    given-names: Emre
+repository-code: "https://github.com/emreaktas2025/deepracer-ppo"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-04"
