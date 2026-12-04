@@ -44,7 +44,7 @@ ARGS=(--experiment "rev8_${CELL}_seed${SEED}" --steps "$STEPS" --seed "$SEED"
 
 # v2's racing-line term (configs/_racing_line_helper.py) reads WORLD_NAME in
 # this client process and scores the centerline band instead when it is unset.
-# The archived v2 client never set it (nothing in part1_train.py, run.py or the
+# The archived v2 client never set it (nothing in train_time_trial.py, run.py or the
 # launchers does), so v2 trained on the fallback. The cells reproduce
 # what the archived v2 actually trained on, so it must stay unset here.
 # run.py records it as racing_line_world in manifest.json.

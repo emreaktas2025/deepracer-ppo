@@ -17,8 +17,10 @@ raw records of all 35 DeepRacer runs.
 ## What needs it
 
 Re-running a DeepRacer cell (`pace/run_cell.sh`, `pace/submit.sh`), the geometry probe
-(`pace/run_geometry_probe.sh`), and the earlier curriculum scripts (`part1_train.py`,
-`part2_train.py`, `run_ablation_cell.sh`).
+(`pace/run_geometry_probe.sh`), and the earlier curriculum scripts (`train_time_trial.py`,
+`finetune_race_types.py`, `run_ablation_cell.sh`). Once a harness is in place,
+`python deepracer/scripts/check_simulator.py` runs 50 random steps through the whole pipeline
+as a quick check that it is wired up.
 
 ## What the code expects
 

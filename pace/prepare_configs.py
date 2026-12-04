@@ -5,7 +5,7 @@ A per-job copy of deepracer/configs, forced to a time trial on one world
 The simulator reads configs/ through a bind mount, so every job gets its own
 copy, and nothing a job does can change another job's race. The committed
 environment_params.yaml resolves to head_to_bot (3 bot cars), left over from
-Part II, so the race-type fields are forced here rather than trusted.
+the fine-tuning runs, so the race-type fields are forced here rather than trusted.
 """
 from __future__ import annotations
 

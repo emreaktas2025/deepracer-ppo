@@ -22,8 +22,8 @@ plots/_archive_broken_run/
 # models/, evaluations/, demos/ — track all artifacts
 # plots/ — track only the v2 report figures
 plots/*
-!plots/training_part1.png
-!plots/training_part2_oa.png
-!plots/training_part2_h2b.png
+!plots/training_time_trial.png
+!plots/training_object_avoidance.png
+!plots/training_head_to_bot.png
 !plots/evaluation_matrix.png
 !plots/adaptation_lift.png

@@ -9,8 +9,8 @@ export MPLBACKEND=Agg
 # PACE-specific: assumes you've already activated the env in your tmux session
 # before running this script. No cd or source here.
 
-python part1_train.py --phase train_wide      --steps-wide 700000
-python part1_train.py --phase finetune_track  --steps-finetune 200000
-python part1_train.py --phase finetune_vegas  --steps-finetune 100000
-python part1_train.py --phase evaluate
-python part1_train.py --phase demo
+python train_time_trial.py --phase train_wide      --steps-wide 700000
+python train_time_trial.py --phase finetune_track  --steps-finetune 200000
+python train_time_trial.py --phase finetune_vegas  --steps-finetune 100000
+python train_time_trial.py --phase evaluate
+python train_time_trial.py --phase demo

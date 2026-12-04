@@ -1,11 +1,11 @@
 """
-Part I — Time-Trial training, evaluation, and demo.
+Time-trial training, evaluation, and demo.
 
 Phases are independent so a crash in one doesn't waste hours of prior training.
 Each phase restarts the sim on the right track via scripts/restart_deepracer.sh.
 
 Usage:
-    python part1_train.py --phase {train_wide|finetune_track|finetune_vegas|evaluate|demo|all}
+    python train_time_trial.py --phase {train_wide|finetune_track|finetune_vegas|evaluate|demo|all}
 """
 
 import argparse
@@ -194,7 +194,7 @@ PHASES = {
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Part I Time-Trial pipeline')
+    parser = argparse.ArgumentParser(description='Time-trial pipeline')
     parser.add_argument(
         '--phase',
         choices=list(PHASES.keys()) + ['all'],

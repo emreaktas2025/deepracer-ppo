@@ -1,9 +1,9 @@
 #!/bin/bash
-# Mac-tuned Part 2 pipeline with curriculum-style fine-tuning.
+# Mac-tuned fine-tuning pipeline with curriculum-style fine-tuning.
 #
-# Mirrors Part 1's wide → track → Vegas curriculum for both Object-Avoidance
+# Mirrors the time trial's wide → track → Vegas curriculum for both Object-Avoidance
 # and Head-to-Bot. Uses racing-line shaping in OA/H2B reward functions
-# (consistent with Part 1).
+# (consistent with the time trial).
 #
 # Step budget per task (target ~13h Mac wall-clock total):
 #   train_oa_wide:           50_000 steps  (primary — learns obstacle avoidance)
@@ -17,16 +17,16 @@
 # Plus 6 eval/baseline/demo phases (~30 min each on Mac) and 1 restore.
 #
 # Run with:
-#   nohup caffeinate -dimsu bash run_part2_mac.sh > pace_logs/part2_mac.log 2>&1 &
-#   echo $! > pace_logs/part2_mac.pid
-#   tail -f pace_logs/part2_mac.log
+#   nohup caffeinate -dimsu bash run_finetune_mac.sh > pace_logs/finetune_mac.log 2>&1 &
+#   echo $! > pace_logs/finetune_mac.pid
+#   tail -f pace_logs/finetune_mac.log
 set -uo pipefail   # NOT -e: we want to keep going even if one phase fails
 
 REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
 LOG_DIR="$REPO_ROOT/pace_logs"
 
 # Step budgets. Override via env var if needed:
-#   STEPS_WIDE=75000 STEPS_TRACK=30000 STEPS_VEGAS=20000 bash run_part2_mac.sh
+#   STEPS_WIDE=75000 STEPS_TRACK=30000 STEPS_VEGAS=20000 bash run_finetune_mac.sh
 STEPS_WIDE="${STEPS_WIDE:-50000}"
 STEPS_TRACK="${STEPS_TRACK:-25000}"
 STEPS_VEGAS="${STEPS_VEGAS:-20000}"
@@ -53,7 +53,7 @@ ts() {
 run_phase() {
     local phase="$1"
     local extra_args="${2:-}"
-    local log_file="$LOG_DIR/local_part2_${phase}.log"
+    local log_file="$LOG_DIR/local_finetune_${phase}.log"
 
     # Per-phase wall-clock cap. Demo phases occasionally hang on Mac
     # (RecordVideo + Gazebo). Eval phases iterate 5 episodes x 3 tracks and
@@ -84,7 +84,7 @@ run_phase() {
     fi
 
     # shellcheck disable=SC2086
-    if $timeout_cmd python part2_train.py --phase "$phase" \
+    if $timeout_cmd python finetune_race_types.py --phase "$phase" \
             --demo-track "$DEMO_TRACK" \
             $extra_args \
             > "$log_file" 2>&1
@@ -112,7 +112,7 @@ fi
 ts "Docker OK"
 
 if [[ ! -f models/ppo_agent_final.pt ]]; then
-    ts "FATAL: models/ppo_agent_final.pt missing. Run Part 1 first."
+    ts "FATAL: models/ppo_agent_final.pt missing. Run run_time_trial.sh first."
     exit 1
 fi
 PYTHON_BIN="${PYTHON_BIN:-$HOME/miniconda3/envs/deepracer/bin/python}"
@@ -134,7 +134,7 @@ ts "v2 model OK"
 
 if [[ -f configs/.reward_function_tt_backup.py ]]; then
     ts "FATAL: stale configs/.reward_function_tt_backup.py exists."
-    ts "       The Part 2 swap_reward() mechanism would skip backing up,"
+    ts "       The swap_reward() mechanism would skip backing up,"
     ts "       and 'restore' at the end would silently regress the active"
     ts "       reward. Delete first:"
     ts "         rm configs/.reward_function_tt_backup.py"
@@ -144,7 +144,7 @@ ts "no stale reward backup"
 
 if ! grep -q "racing_line_match" configs/reward_function.py; then
     ts "FATAL: configs/reward_function.py does not look like the v2 Time-Trial reward."
-    ts "       (Did a previous Part 2 run leave OA or H2B in place?)"
+    ts "       (Did a previous fine-tuning run leave OA or H2B in place?)"
     exit 1
 fi
 ts "reward_function.py is v2 Time-Trial"
@@ -168,7 +168,7 @@ ts "--- pre-flight passed ---"
 
 # --- Run the curriculum --------------------------------------------------- #
 START="$(stamp)"
-ts "STARTING Part 2 Mac curriculum at $START"
+ts "STARTING fine-tuning curriculum (Mac) at $START"
 ts "  STEPS_WIDE=$STEPS_WIDE  STEPS_TRACK=$STEPS_TRACK  STEPS_VEGAS=$STEPS_VEGAS"
 ts "  LR=$FINETUNE_LR  DEMO_TRACK=$DEMO_TRACK"
 
@@ -192,7 +192,7 @@ run_phase demo_h2b           ""                                                 
 run_phase restore            ""                                                                                              || true
 
 ts "FINISHED at $(stamp) (started $START)"
-ts "Per-phase logs in $LOG_DIR/local_part2_*.log"
+ts "Per-phase logs in $LOG_DIR/local_finetune_*.log"
 
 # --- Deliverables check ---------------------------------------------------- #
 ts ""
@@ -291,22 +291,22 @@ else
     ts "Recovery hints for the most common failure cases:"
     ts ""
     ts "  Missing OA demo video:"
-    ts "    python part2_train.py --phase demo_oa --demo-track reInvent2019_wide"
+    ts "    python finetune_race_types.py --phase demo_oa --demo-track reInvent2019_wide"
     ts ""
     ts "  Missing H2B demo video:"
-    ts "    python part2_train.py --phase demo_h2b --demo-track reInvent2019_wide"
+    ts "    python finetune_race_types.py --phase demo_h2b --demo-track reInvent2019_wide"
     ts ""
     ts "  Missing OA evaluation:"
-    ts "    python part2_train.py --phase evaluate_oa --demo-track reInvent2019_wide"
+    ts "    python finetune_race_types.py --phase evaluate_oa --demo-track reInvent2019_wide"
     ts ""
     ts "  Missing H2B evaluation:"
-    ts "    python part2_train.py --phase evaluate_h2b --demo-track reInvent2019_wide"
+    ts "    python finetune_race_types.py --phase evaluate_h2b --demo-track reInvent2019_wide"
     ts ""
     ts "  Missing baseline:"
-    ts "    python part2_train.py --phase baseline_oa --demo-track reInvent2019_wide"
-    ts "    python part2_train.py --phase baseline_h2b --demo-track reInvent2019_wide"
+    ts "    python finetune_race_types.py --phase baseline_oa --demo-track reInvent2019_wide"
+    ts "    python finetune_race_types.py --phase baseline_h2b --demo-track reInvent2019_wide"
     ts ""
-    ts "  Missing model: see per-phase log under $LOG_DIR/local_part2_<phase>.log"
+    ts "  Missing model: see per-phase log under $LOG_DIR/local_finetune_<phase>.log"
     ts "                 to determine why training failed; may need to re-run that phase."
 fi
 

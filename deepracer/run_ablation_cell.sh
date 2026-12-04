@@ -64,7 +64,7 @@ else
     fi
 fi
 
-# 2. World selection (same mechanism as part1_train.py).
+# 2. World selection (same mechanism as train_time_trial.py).
 "$PY" - <<PY
 import yaml
 p = 'configs/environment_params.yaml'

@@ -1,13 +1,13 @@
 """
-Part II — Object-Avoidance and Head-to-Bot training, evaluation, and demo.
+Object-avoidance and head-to-bot fine-tuning, evaluation, and demo.
 
-Fine-tunes from the Part I Time-Trial agent (models/ppo_agent_final.pt).
+Fine-tunes from the time-trial agent (models/ppo_agent_final.pt).
 For each race type: configures the env, swaps in the task-specific reward
-file, evaluates the Part I baseline, fine-tunes through a wide → track →
+file, evaluates the time-trial baseline, fine-tunes through a wide → track →
 Vegas curriculum, evaluates the adapted agent, and records a demo.
 
 Usage:
-    python part2_train.py --phase {baseline_oa|train_oa|finetune_oa_track|
+    python finetune_race_types.py --phase {baseline_oa|train_oa|finetune_oa_track|
                                    finetune_oa_vegas|evaluate_oa|demo_oa|
                                    baseline_h2b|train_h2b|finetune_h2b_track|
                                    finetune_h2b_vegas|evaluate_h2b|demo_h2b|
@@ -88,7 +88,7 @@ def restore_reward() -> None:
 # Object-Avoidance phases
 # ---------------------------------------------------------------- #
 def phase_baseline_oa(args):
-    """Evaluate the unmodified Part I agent on the OA task."""
+    """Evaluate the unmodified time-trial agent on the OA task."""
     out_dir = Path('evaluations/baseline_oa')
     out_dir.mkdir(parents=True, exist_ok=True)
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -334,7 +334,7 @@ def phase_demo_h2b(args):
 
 
 def phase_restore(args):
-    """Restore the Time-Trial reward after Part II experiments."""
+    """Restore the Time-Trial reward after the fine-tuning experiments."""
     restore_reward()
 
 
@@ -356,7 +356,7 @@ PHASES = {
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Part II OA + H2B pipeline')
+    parser = argparse.ArgumentParser(description='Object-avoidance and head-to-bot pipeline')
     parser.add_argument(
         '--phase',
         choices=list(PHASES.keys()) + ['all'],

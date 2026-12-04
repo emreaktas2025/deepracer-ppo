@@ -1,9 +1,16 @@
 """
-Generate the report figures from local `runs/` (TensorBoard) and `evaluations/`.
+Figures for the original agent (the one trained before the study).
 
-V1 runs (timestamp < Apr 28 2026) are ignored. TT-wide has two v2 runs that
-together span ~700k steps (the first was cut at ~559k, the second resumed
-from checkpoint); these are stitched on the x-axis to flow continuously.
+    cd deepracer && python plot_original_agent.py
+
+plots/evaluation_matrix.png and plots/adaptation_lift.png are rebuilt from the JSON files in
+evaluations/, which are in this repository.
+
+The three training-curve figures (plots/training_*.png) need the TensorBoard logs under runs/,
+which are not in this repository, so they are skipped when runs/ is missing. For those:
+v1 runs (timestamp < Apr 28 2026) are ignored. The wide time trial has two v2 runs that
+together span ~700k steps (the first was cut at ~559k, the second resumed from checkpoint);
+these are stitched on the x-axis to flow continuously.
 """
 
 import glob
@@ -12,7 +19,6 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
 
 RUNS_DIR  = Path('runs')
@@ -80,6 +86,7 @@ def v2_runs_for(experiment_name: str):
 
 
 def load_scalars(run_dir: str, tags):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
     ea = EventAccumulator(run_dir, size_guidance={'scalars': 0})
     ea.Reload()
     available = set(ea.Tags().get('scalars', []))
@@ -285,10 +292,10 @@ def plot_adaptation_lift(out_path: Path):
             deltas.append(am - bm)
 
         ax.bar(x - bar_w/2, b_means, bar_w, yerr=b_stds, capsize=3,
-               label='Part 1 baseline (no fine-tune)', color='#bbbbbb',
+               label='Time-trial agent (no fine-tune)', color='#bbbbbb',
                edgecolor='black', linewidth=0.6)
         ax.bar(x + bar_w/2, a_means, bar_w, yerr=a_stds, capsize=3,
-               label='Part 2 adapted', color=RACE_COLORS[adapted_key],
+               label='Fine-tuned', color=RACE_COLORS[adapted_key],
                edgecolor='black', linewidth=0.6, alpha=0.9)
 
         for xi, am, asd, d in zip(x, a_means, a_stds, deltas):
@@ -309,7 +316,7 @@ def plot_adaptation_lift(out_path: Path):
     axes[0].set_ylabel('Mean progress over 5 episodes (%)')
     axes[0].set_ylim(0, 105)
     axes[1].set_ylim(0, 105)
-    fig.suptitle('Effect of Part 2 fine-tuning vs. the unmodified Part 1 Time-Trial baseline\n'
+    fig.suptitle('Effect of fine-tuning vs. the unmodified time-trial agent\n'
                  '(green/red = Δ mean progress in percentage points; positive = adaptation helped)',
                  fontsize=12, fontweight='bold')
     fig.tight_layout()
@@ -318,6 +325,11 @@ def plot_adaptation_lift(out_path: Path):
 
 def main():
     PLOTS_DIR.mkdir(exist_ok=True)
+    plot_evaluation_matrix(PLOTS_DIR / 'evaluation_matrix.png')
+    plot_adaptation_lift(PLOTS_DIR / 'adaptation_lift.png')
+    if not RUNS_DIR.is_dir():
+        print(f'{RUNS_DIR}/ not found: skipping the three training-curve figures.')
+        return
 
     plot_training_grid(
         ['time_trial_wide', 'time_trial_track', 'time_trial_vegas'],
@@ -325,26 +337,24 @@ def main():
          'reInvent2019_track  (≈200k steps)',
          'Vegas_track  (≈100k steps)'],
         'Time-Trial PPO training: per-track learning curves across the wide → track → Vegas curriculum',
-        PLOTS_DIR / 'training_part1.png',
+        PLOTS_DIR / 'training_time_trial.png',
     )
     plot_training_grid(
         ['obstacle_avoidance', 'obstacle_avoidance_track', 'obstacle_avoidance_vegas'],
         ['reInvent2019_wide  (≈50k steps)',
          'reInvent2019_track  (≈25k steps)',
          'Vegas_track  (≈20k steps)'],
-        'Object-Avoidance PPO fine-tuning from the Part 1 Time-Trial agent (with 6 obstacles + OA reward)',
-        PLOTS_DIR / 'training_part2_oa.png',
+        'Object-Avoidance PPO fine-tuning from the time-trial agent (with 6 obstacles + OA reward)',
+        PLOTS_DIR / 'training_object_avoidance.png',
     )
     plot_training_grid(
         ['head_to_bot', 'head_to_bot_track', 'head_to_bot_vegas'],
         ['reInvent2019_wide  (≈50k steps)',
          'reInvent2019_track  (≈25k steps)',
          'Vegas_track  (≈20k steps)'],
-        'Head-to-Bot PPO fine-tuning from the Part 1 Time-Trial agent (with 3 bot cars + H2B reward)',
-        PLOTS_DIR / 'training_part2_h2b.png',
+        'Head-to-Bot PPO fine-tuning from the time-trial agent (with 3 bot cars + H2B reward)',
+        PLOTS_DIR / 'training_head_to_bot.png',
     )
-    plot_evaluation_matrix(PLOTS_DIR / 'evaluation_matrix.png')
-    plot_adaptation_lift(PLOTS_DIR / 'adaptation_lift.png')
 
 
 if __name__ == '__main__':
