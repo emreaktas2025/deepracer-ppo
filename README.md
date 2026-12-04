@@ -183,6 +183,7 @@ The raw record of every run is committed, so everything except re-running DeepRa
 any machine with Python 3.12.
 
 ```bash
+python -m pip install swig==4.5.0          # Box2D needs it while it builds
 python -m pip install -r requirements.txt
 ```
 
@@ -192,7 +193,7 @@ identical to the saved records. That was on the same machine that made the runs;
 checked another one.
 
 ```bash
-python -m pytest -m "not slow" tests           # 628 tests, about 2 minutes
+python -m pytest -m "not slow" tests           # 628 tests, 2 to 3 minutes
 python analysis/phase0_reward_analysis.py      # the reward check, under a second
 python -m analysis.all                         # rebuilds every table in results/
 python -m analysis.figures                     # the figures
