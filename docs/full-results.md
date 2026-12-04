@@ -271,7 +271,7 @@ not. The record of those attempts is in
 [`results/revision_audit.csv`](../results/revision_audit.csv), and their runs are still in the
 repository.
 
-The planning documents are here too: [the study design](specs/2026-09-27-observability-study-rev8-design.md),
+The planning documents are here too, with a map in [`docs/README.md`](README.md): [the study design](specs/2026-09-27-observability-study-rev8-design.md),
 [the plans for each part](plans/), [the plan for the second-environment check](exploratory/2026-10-02-dones-mechanism.md)
 and [its report](exploratory/2026-10-02-dones-mechanism-report.md). [`DONE_STATE.md`](../DONE_STATE.md)
 describes the whole project and gives a source for every number.
