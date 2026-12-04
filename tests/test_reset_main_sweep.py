@@ -188,3 +188,40 @@ def test_in_a_real_repository_a_tag_that_lacks_a_frozen_file_is_refused(tmp_path
     monkeypatch.setattr(ms, 'REPO', tmp_path)
     with pytest.raises(SystemExit, match='not in'):
         ms.assert_frozen()
+
+
+def test_a_record_says_what_made_it(short_cartpole):
+    import platform
+    import torch
+    rec = ms._run(dict(env='CartPole-v1', leak=0.0, leak_at='all', channel='both', seed=1))
+    made = rec['made_on']
+    assert (made['system'], made['machine'], made['torch']) == (platform.system(), platform.machine(), torch.__version__)
+    assert set(made) == {'system', 'machine', 'cpu', 'python', 'torch', 'numpy', 'gymnasium'}
+    assert 'made_on' not in rec['provenance']                    # where it ran is not part of what was asked for
+
+
+def test_shards_split_the_grid_without_overlap_and_each_holds_every_setting():
+    """On a cluster the shards may land on different processors. Every setting is spread over
+    all of them, so a difference between nodes cannot pass for a difference between settings."""
+    shards = [ms.shard(ms.ordered(), i, 8) for i in range(8)]
+    names = [ms.record_name(j) for s in shards for j in s]
+    assert len(names) == len(set(names)) == 600
+    for s in shards:
+        assert len({(j['env'], j['leak'], j['leak_at'], j['channel']) for j in s}) == 30
+
+
+def test_the_longest_runs_come_first():
+    budgets = [ms.ENVS[j['env']][0]['zoo']['n_timesteps'] for j in ms.ordered()]
+    assert budgets == sorted(budgets, reverse=True)
+
+
+def test_a_dry_run_of_one_shard_counts_only_its_runs(monkeypatch, capsys):
+    monkeypatch.setattr(ms, 'assert_frozen', lambda: pytest.fail('guard on a dry run'))
+    assert ms.main(['--dry-run', '--shard', '3/8']) == 0
+    assert '75 runs' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('bad', ['8/8', '-1/8', '3', 'a/b'])
+def test_a_shard_that_does_not_exist_is_refused(bad):
+    with pytest.raises(SystemExit):
+        ms.main(['--dry-run', '--shard', bad])

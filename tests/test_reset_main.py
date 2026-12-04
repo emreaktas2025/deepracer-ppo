@@ -6,9 +6,12 @@ from analysis import reset_main as rm
 from resets import main_sweep as ms
 
 
+MADE_ON = dict(system='Linux', machine='x86_64', cpu='A', python='3.12.3', torch='2.11.0', numpy='2.2.4', gymnasium='1.1.1')
+
+
 def record(length=500.0, ret=0.0, late_length=None, start=0.0, end=0.0, entropy=0.6):
     late_length = length if late_length is None else late_length
-    return dict(final_window_length=length, final_window_return=ret, eval_return=ret, episodes=100,
+    return dict(final_window_length=length, final_window_return=ret, eval_return=ret, episodes=100, made_on=dict(MADE_ON),
                 curve=dict(length=[10.0] * 14 + [late_length] * 6, start_value=[start] + [0.0] * 19,
                            end_value=[end] + [0.0] * 19, entropy=[entropy] + [0.3] * 19,
                            full_length=[0.0] * 20, early_end_return=[None] * 20, ret=[ret] * 20))
@@ -117,3 +120,25 @@ def test_the_report_says_when_two_settings_were_the_same_runs():
     cells[('CartPole-v1', 1.0, 'terminations', 'both')] = cells[('CartPole-v1', 1.0, 'all', 'both')]
     assert rm.same_runs(cells[('CartPole-v1', 1.0, 'all', 'both')], cells[('CartPole-v1', 1.0, 'terminations', 'both')]) == 20
     assert '20 of 20 seeds' in rm.report(cells)
+
+
+def _made_on(cells, edits):
+    for (setting, i), change in edits.items():
+        cells[setting][i]['made_on'].update(change)
+    return cells
+
+
+def test_runs_made_with_different_software_or_machine_types_are_not_scored_together():
+    """Every comparison is between settings. If one setting ran on other hardware or another
+    library version, the two differences could not be told apart."""
+    lander = ('LunarLander-v3', 1.0, 'all', 'both')
+    for change in (dict(machine='arm64', system='Darwin'), dict(torch='2.12.0')):
+        cells = _made_on(as_predicted(), edits={(lander, 4): change})
+        with pytest.raises(SystemExit, match='more than one setup'):
+            rm.report(cells)
+
+
+def test_different_processors_of_one_type_are_allowed_and_counted():
+    cells = _made_on(as_predicted(), edits={(('Acrobot-v1', 0.5, 'all', 'both'), 2): dict(cpu='B')})
+    text = rm.report(cells)
+    assert 'Linux x86_64' in text and 'torch 2.11.0' in text and '2 processor models' in text

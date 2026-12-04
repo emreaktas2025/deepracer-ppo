@@ -15,16 +15,24 @@ Seeds are 10 to 29. The pilot and the registered benchmark runs used 0 to 9, so 
 was seen before its prediction was written. Benchmark settings are the published ones used for
 the registered runs.
 
-    python deepracer/resets/main_sweep.py [--dry-run] [--workers 8]
+    python deepracer/resets/main_sweep.py [--dry-run] [--workers 8] [--shard I/N]
 
 Training is refused until the tag `prereg-resets-v1` exists, HEAD descends from it, and none of
 the files in FROZEN differs from it. A run whose record already exists is skipped.
+
+`--shard I/N` runs every N-th job starting at the I-th, for a cluster job array
+(pace/resets.sbatch). Each record says what made it (`made_on`). These runs are compared with
+each other, not with the registered runs, so all of them have to come from one type of machine
+and one set of library versions; analysis/reset_main.py refuses to score a mix. Away from the
+Apple Silicon machine that made the registered runs, a leak-0 run of a registered seed does
+not match its record digit for digit.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import platform
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -76,6 +84,32 @@ def settings() -> list[dict]:
 
 def grid() -> list[dict]:
     return [dict(**setting, seed=seed) for setting in settings() for seed in SEEDS]
+
+
+def ordered() -> list[dict]:
+    """The grid with the longest runs first, so a pool is never left with one long run at the end."""
+    return sorted(grid(), key=lambda job: -ENVS[job['env']][0]['zoo']['n_timesteps'])
+
+
+def shard(jobs: list, i: int, n: int) -> list:
+    """Every n-th job starting at the i-th. Each setting's 20 seeds sit together in the grid, so
+    with n below 20 every shard holds runs of every setting."""
+    return jobs[i::n]
+
+
+def made_on() -> dict:
+    """The machine and library versions of this process."""
+    import gymnasium
+    import numpy
+    import torch
+    cpu = platform.processor()
+    try:
+        with open('/proc/cpuinfo') as f:
+            cpu = next(line.split(':', 1)[1].strip() for line in f if line.startswith('model name'))
+    except (OSError, StopIteration):
+        pass
+    return dict(system=platform.system(), machine=platform.machine(), cpu=cpu, python=platform.python_version(),
+                torch=torch.__version__, numpy=numpy.__version__, gymnasium=gymnasium.__version__)
 
 
 def record_name(job: dict) -> str:
@@ -142,7 +176,7 @@ def _run(job: dict) -> dict:
                         end_value=in_slices(r.end_values),
                         early_end_return=early_end_return(r, budget, horizon))
     rec.update(final_window_length=sum(late) / len(late),
-               eval_return=sum(r.eval_returns) / len(r.eval_returns), provenance=provenance)
+               eval_return=sum(r.eval_returns) / len(r.eval_returns), provenance=provenance, made_on=made_on())
     RAW.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.json.tmp'); tmp.write_text(json.dumps(rec, indent=1)); os.replace(tmp, path)
     return rec
@@ -152,15 +186,20 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--workers', type=int, default=8)
+    p.add_argument('--shard', default='0/1', help='I/N: every N-th run starting at the I-th')
     args = p.parse_args(argv)
-    jobs = grid()
+    try:
+        i, n = (int(x) for x in args.shard.split('/'))
+    except ValueError:
+        p.error('--shard takes I/N, for example 3/8')
+    if not 0 <= i < n:
+        p.error('--shard I/N needs 0 <= I < N')
+    jobs = shard(ordered(), i, n)
     if args.dry_run:
         todo = sum(not (RAW / record_name(job)).exists() for job in jobs)
         print(f'{len(jobs)} runs in {len(settings())} settings, {todo} not yet made')
         return 0
     assert_frozen()
-    # longest runs first, so the pool is never left with one long run at the end
-    jobs.sort(key=lambda job: -ENVS[job['env']][0]['zoo']['n_timesteps'])
     with ProcessPoolExecutor(args.workers) as pool:
         for n, rec in enumerate(pool.map(_run, jobs), 1):
             pv = rec['provenance']
