@@ -71,9 +71,10 @@ class FrameWrapper(gym.Wrapper):
         return self.stack.step(self._frame(obs)), r, te, tr, info
 
 
-def make_env(name: str, arm: str, seed: int) -> gym.Env:
-    spec, a = ENV_SPECS[name], ARMS[arm]
-    env = gym.make(spec['id'])
+def make_env(name: str, arm: str, seed: int, spec: dict | None = None) -> gym.Env:
+    """`spec` replaces the `ENV_SPECS[name]` entry; its optional 'kwargs' go to `gym.make`."""
+    spec, a = (ENV_SPECS[name] if spec is None else spec), ARMS[arm]
+    env = gym.make(spec['id'], **spec.get('kwargs', {}))
     env.action_space.seed(seed)
     return FrameWrapper(env, spec['keep'] if a['mask'] else None, a['num_frames'], a['stack_mode'],
                         np.random.default_rng(seed))

@@ -260,8 +260,8 @@ def test_evaluate_policy_resets_each_episode_with_its_own_eval_seed(monkeypatch)
     seen = []
     real_make_env = bt.make_env
 
-    def spy_make_env(name, arm, seed):
-        env = real_make_env(name, arm, seed)
+    def spy_make_env(name, arm, seed, spec=None):
+        env = real_make_env(name, arm, seed, spec)
         real_reset = env.reset
 
         def reset(**kw):
@@ -310,9 +310,9 @@ def test_train_benchmark_evaluates_after_training(monkeypatch, arm, reward_norma
     calls = []
     real = bt.evaluate_policy
 
-    def spy(name, arm_, agent, obs_rms, seed, n_episodes):
+    def spy(name, arm_, agent, obs_rms, seed, n_episodes, spec=None):
         calls.append((name, arm_, obs_rms, seed, n_episodes))
-        return real(name, arm_, agent, obs_rms, seed, n_episodes)
+        return real(name, arm_, agent, obs_rms, seed, n_episodes, spec)
 
     monkeypatch.setattr(bt, 'evaluate_policy', spy)
     r = train_benchmark('CartPole-v1', arm, seed=1, total_timesteps=512,

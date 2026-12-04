@@ -37,6 +37,9 @@ otherwise matches:
   normalization together as a single switch (see `benchmarks/vec.py`), so
   forcing it on also turns on observation normalization -- exactly what the
   Acrobot zoo recipe already does by default (`zoo['normalize'] = True`).
+
+The reset study adds one dial, `reset_leak` (see `episode_end_inputs` and
+analysis/reset_theory.py). At its default of 0 this trainer is unchanged.
 """
 from __future__ import annotations
 
@@ -62,6 +65,7 @@ EVAL_SEED_BASE = 10 ** 12
 @dataclass
 class BenchResult:
     episode_returns: list = field(default_factory=list)
+    episode_lengths: list = field(default_factory=list)
     episode_end_steps: list = field(default_factory=list)
     global_steps: int = 0
     eval_returns: list = field(default_factory=list)
@@ -90,6 +94,31 @@ def bootstrap_timeouts(rew: torch.Tensor, te: np.ndarray, tr: np.ndarray, v_fina
             v_final = v_final_fn(timeout).reshape(-1)
         rew[torch.tensor(timeout)] += gamma * v_final
     return rew
+
+
+LEAK_AT = ('all', 'terminations')
+
+
+def episode_end_inputs(rew: torch.Tensor, te: np.ndarray, tr: np.ndarray, v_final_fn, gamma: float,
+                       leak: float = 0.0, leak_at: str = 'all') -> tuple[torch.Tensor, torch.Tensor]:
+    """What GAE is given at an episode end: (reward, done flag for the next step).
+
+    `leak` mixes the correct trainer (0) with the one that clears the done flag after a reset
+    (1). At an ending where the leak applies, the flag is `1 - leak`, so GAE takes `leak` of
+    the next episode's first value and of its advantage. `leak_at` says where it applies:
+
+      'all'           every episode end, as in the bug. A time-out then bootstraps
+                      `1 - leak` of the cut-off state's value and `leak` of the start state's.
+      'terminations'  real endings only. Time-outs keep the correct bootstrap.
+
+    At leak 0 both are the trainer as it was: time-outs bootstrap from the cut-off state
+    (`bootstrap_timeouts`) and the flag after any ending is 1. Modifies `rew` in place.
+    """
+    everywhere = leak_at == 'all'
+    rew = bootstrap_timeouts(rew, te, tr, v_final_fn, gamma * (1.0 - leak) if everywhere else gamma)
+    done = torch.tensor(te | tr, dtype=torch.float32)
+    leaking = done if everywhere else torch.tensor(te, dtype=torch.float32)
+    return rew, done - leak * leaking
 
 
 def gru_segments(done_col: torch.Tensor) -> list[tuple[int, int]]:
@@ -207,7 +236,8 @@ def _gru_update(agent, optimizer, buf, adv, ret, cfg: PPOConfig) -> None:
             optimizer.step()
 
 
-def evaluate_policy(name: str, arm: str, agent, obs_rms, seed: int, n_episodes: int) -> list[float]:
+def evaluate_policy(name: str, arm: str, agent, obs_rms, seed: int, n_episodes: int,
+                    spec: dict | None = None) -> list[float]:
     """The zoo's `benchmark.md` score: the FINAL policy, run deterministically
     (argmax of the logits) for exactly `n_episodes` complete episodes, raw
     (unnormalised) returns. Episode k uses a fresh env built and reset with
@@ -223,7 +253,7 @@ def evaluate_policy(name: str, arm: str, agent, obs_rms, seed: int, n_episodes: 
     with torch.no_grad():
         for k in range(n_episodes):
             ep_seed = EVAL_SEED_BASE + seed * 1_000_003 + k
-            env = make_env(name, arm, ep_seed)
+            env = make_env(name, arm, ep_seed, spec)
             raw, _ = env.reset(seed=ep_seed)
             hidden = agent.initial_state() if gru else None
             ret, done = 0.0, False
@@ -246,13 +276,21 @@ def evaluate_policy(name: str, arm: str, agent, obs_rms, seed: int, n_episodes: 
 
 
 def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None = None,
-                    reward_normalize: bool | None = None, eval_episodes: int = 0) -> BenchResult:
-    z, a = ENV_SPECS[name]['zoo'], ARMS[arm]
+                    reward_normalize: bool | None = None, eval_episodes: int = 0, *,
+                    reset_leak: float = 0.0, leak_at: str = 'all', spec: dict | None = None) -> BenchResult:
+    """`spec` replaces the `ENV_SPECS[name]` entry, for environments outside the registered
+    grid. `reset_leak` and `leak_at` are described in `episode_end_inputs`."""
+    if not 0.0 <= reset_leak <= 1.0 or leak_at not in LEAK_AT:
+        raise ValueError(f'reset_leak must be in [0, 1] and leak_at one of {LEAK_AT}')
+    spec = ENV_SPECS[name] if spec is None else spec
+    z, a = spec['zoo'], ARMS[arm]
+    if a['policy'] == 'gru' and reset_leak != 0.0:
+        raise NotImplementedError('the recurrent update splits sequences on the done flag; no leak there')
     total = int(total_timesteps if total_timesteps is not None else z['n_timesteps'])
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
     B, T = z['n_envs'], z['n_steps']
     normalize = z['normalize'] if reward_normalize is None else (z['normalize'] or reward_normalize)
-    vec = ListVecEnv([make_env(name, arm, seed * 1_000_003 + i) for i in range(B)], seed=seed * 1_000_003,
+    vec = ListVecEnv([make_env(name, arm, seed * 1_000_003 + i, spec) for i in range(B)], seed=seed * 1_000_003,
                      normalize=normalize, gamma=z['gamma'])
     obs_dim = vec.envs[0].observation_space.shape[0]
     n_act = vec.envs[0].action_space.n
@@ -291,21 +329,21 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
                 else:
                     action, logp, _, value = agent.get_action_and_value(obs)
             nobs, rew, te, tr, final_obs, eps = vec.step(action.numpy())
-            rew = bootstrap_timeouts(
+            rew, flag = episode_end_inputs(
                 torch.tensor(rew, dtype=torch.float32), te, tr,
                 lambda m: (agent.value_of(torch.tensor(final_obs[m]), new_hidden[:, torch.tensor(m)]) if gru
                            else agent.get_value(torch.tensor(final_obs[m]))),
-                z['gamma'])
+                z['gamma'], reset_leak, leak_at)
             for k, v in (('obs', obs), ('actions', action), ('logprobs', logp), ('rewards', rew),
                          ('dones', next_done), ('values', value.reshape(-1))):
                 buf[k].append(v)
             result.global_steps += B
             for e in eps:
-                result.episode_returns.append(e['ret']); result.episode_end_steps.append(result.global_steps)
-            done = torch.tensor(te | tr, dtype=torch.float32)
+                result.episode_returns.append(e['ret']); result.episode_lengths.append(e['length'])
+                result.episode_end_steps.append(result.global_steps)
             if gru:
-                hidden = new_hidden * (1.0 - done).view(1, B, 1)       # zero state at episode starts
-            obs, next_done = torch.tensor(nobs), done
+                hidden = new_hidden * (1.0 - flag).view(1, B, 1)       # zero state at episode starts
+            obs, next_done = torch.tensor(nobs), flag
         with torch.no_grad():
             last_value = (agent.value_of(obs, hidden) if gru else agent.get_value(obs)).reshape(-1)
         st = {k: torch.stack(v) for k, v in buf.items()}
@@ -324,5 +362,5 @@ def train_benchmark(name: str, arm: str, seed: int, total_timesteps: int | None 
                 'returns': ret.reshape(-1), 'values': st['values'].reshape(-1)}, cfg)
     if eval_episodes > 0:
         result.eval_returns = evaluate_policy(name, arm, agent, vec.obs_rms if normalize else None,
-                                              seed, eval_episodes)
+                                              seed, eval_episodes, spec)
     return result
