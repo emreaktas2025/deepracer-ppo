@@ -1,5 +1,5 @@
 """
-Sanity-check the racing-line JSONs produced by compute_racing_lines.py.
+Check the racing-line JSONs produced by compute_racing_lines.py.
 
 Per-track checks:
   (a) closed loop: dist(first, last) < 1.0m

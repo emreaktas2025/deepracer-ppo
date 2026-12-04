@@ -1,12 +1,12 @@
 """
 Phase 0 — What behaviour does each reward function actually maximise?
 
-The original report claimed the v1 reward "silently rewards crashing" because
-the progress/steps ratio decays as episodes lengthen. That explanation does not
-survive the algebra: for an agent progressing at a steady rate, p is proportional
-to t, so p/t is CONSTANT, not decaying.
+My first explanation for the stuck run was that the v1 reward "silently rewards
+crashing" because the progress/steps ratio decays as episodes lengthen. That does
+not survive the algebra: for an agent progressing at a steady rate, p is
+proportional to t, so p/t is constant, not decaying.
 
-This script settles the question empirically without touching the simulator.
+This script checks the question directly without touching the simulator.
 It enumerates a set of hand-specified behaviour policies, rolls each one out as a
 sequence of DeepRacer reward-parameter dicts, and scores the trajectory under both
 reward functions. Whichever behaviour maximises return IS what that reward asks
@@ -70,9 +70,9 @@ BEHAVIOURS = [
               note="parked perfectly on the centreline, zero progress"),
     Behaviour("stall_at_6",     rate=0.40, speed=0.8, steering=5,  center_frac=0.05,
               stall_at=6.0,
-              note="drives to 6% then holds position -- the OBSERVED failure"),
+              note="drives to 6% then holds position"),
 
-    # --- crashing: the report's hypothesis ---
+    # --- crashing: my first explanation ---
     Behaviour("crash_early",    rate=0.67, speed=1.2, steering=5,  center_frac=0.05,
               crash_at=20,  note="sprints, then goes off-track at step 20"),
     Behaviour("crash_mid",      rate=0.67, speed=1.2, steering=5,  center_frac=0.05,
@@ -178,8 +178,8 @@ def gamma_sweep():
 
 def main():
     print(__doc__)
-    r1 = report(reward_v1, "v1  (progress-RATE, the buggy version)")
-    r2 = report(reward_v2, "v2  (absolute progress + milestones, the fix)")
+    r1 = report(reward_v1, "v1  (progress per step)")
+    r2 = report(reward_v2, "v2  (absolute progress + milestones)")
     gamma_sweep()
 
     print(f"\n{'=' * 78}")
@@ -197,7 +197,7 @@ def main():
               f"stall_at_6 ranks #{stall}   best crash ranks #{crash}")
 
     print("""
-  1. The report's claim is REFUTED. Under v1 the crash behaviours rank 8th and
+  1. "v1 rewards crashing" is REFUTED. Under v1 the crash behaviours rank 8th and
      9th of 9 undiscounted, and crash_early is last discounted. Every on-track
      reward is positive, so ending the episode forfeits reward. v1 never paid
      the agent to crash.
@@ -211,14 +211,19 @@ def main():
      gamma approaches 1, and both flip to the correct ranking between 0.995 and
      0.99. The shape of the progress term barely matters; the discount does.
 
-  Therefore the 6% plateau is NOT explained by reward misspecification. Its cause
-  lies elsewhere -- exploration, credit assignment over a 153k-dim observation,
-  value-function fit, or training budget.
+  So this check gives no reason to think the v1 reward caused the plateau. It
+  ranks fixed behaviours by return. It does not train anything, so it says
+  nothing about what PPO finds easy to learn.
 
-  CAVEAT: v2 is evaluated on its no-racing-line fallback path, where the 30%
-  racing-line term collapses onto the centreline score. Training ran with
-  WORLD_NAME set and real racing-line data, so the v2 column here is NOT
-  faithful to the trained configuration. v1 has no such caveat.
+  CAVEATS:
+  The stuck run crashed at about 13% of a lap. The stall_at_6 behaviour (holds
+  position at 6%) was my guess at the failure before I had looked at the log,
+  and it is not what happened. It is kept so the output does not change.
+
+  v2 is scored on its no-racing-line fallback path, where the 30% racing-line
+  term collapses onto the centreline score. Whether the first training runs had
+  racing-line data switched on was not recorded, so the v2 column may not match
+  the trained configuration exactly. v1 has no such caveat.
 """)
 
 

@@ -1,5 +1,5 @@
 """
-Smoke test for the v2 Part 2 reward functions.
+Smoke test for the object-avoidance and head-to-bot reward functions.
 
 Covers OA and H2B with synthetic params:
   - off-track / crashed -> 1e-3
@@ -223,9 +223,9 @@ def main() -> int:
     rc_h2b = run_h2b_tests()
     print()
     if rc_oa == 0 and rc_h2b == 0:
-        print('PASS: all Part 2 reward smoke checks passed.')
+        print('PASS: all object-avoidance and head-to-bot reward checks passed.')
         return 0
-    print('FAIL: one or both Part 2 reward smoke checks failed.')
+    print('FAIL: one or both reward checks failed.')
     return 1
 
 
