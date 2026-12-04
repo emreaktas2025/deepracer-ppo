@@ -1,6 +1,6 @@
-# The two runs that started the study
+# The first two runs
 
-These are the training logs of the two runs I compared before the study began. Both are
+These are the training logs of the two runs I compared before the 605 experiment runs. Both are
 time-trial training on reInvent2019_wide with seed 42.
 
 | File | Run |
@@ -15,5 +15,5 @@ logged, such as `charts/episodic_length`, `charts/progress` and `losses/entropy`
 The values were extracted from the runs' TensorBoard logs without rounding or filtering. The
 one logged quantity left out is simulator steps per second.
 
-Both runs were trained with the `dones` bug. They are background for the study, not part of
-its 605 runs. `python analysis/phase1_plateau_telemetry.py` prints a summary.
+Both runs were trained with the `dones` bug. They are background, not part of
+the 605 runs. `python analysis/phase1_plateau_telemetry.py` prints a summary.

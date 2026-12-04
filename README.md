@@ -1,16 +1,31 @@
 # DeepRacer PPO
 
-Finding out why a PPO agent got stuck crashing 13% of the way round the track.
+A PPO agent that learns to drive in the AWS DeepRacer simulator from two cameras and a LIDAR,
+and 605 training runs to find out what helps it learn and what does not.
 
-I trained a PPO agent to drive in the AWS DeepRacer simulator from two cameras and a LIDAR. In
-my first run it got stuck early. Every episode ended in a crash after about 34 steps, roughly
-13% of a lap, and the curve stayed flat for the whole 300K steps.
-
-I had two theories about why. Neither explained it. By far the largest effect came from one
-line in my training loop: fixing that line while changing nothing else took the car from 17%
-of a lap to 96%, in all five runs.
+The biggest thing I found was one line in my own training loop. Fixing that line and changing
+nothing else took the car from 17% of a lap to 96%, in all five runs.
 
 ![Lap completed during training, with the bug and with it fixed](docs/figures/bug_vs_fix.png)
+
+## What is in the project
+
+| Part | What it is |
+|---|---|
+| The agent | My PPO implementation, a network for stereo cameras and LIDAR, and a trainer that restarts the simulator when it fails. Trained for time trials on three tracks, then fine-tuned to avoid obstacles and to race another car |
+| DeepRacer experiments | 35 runs of 700K steps that change one thing at a time: the reward, the number of camera frames, the bug |
+| A small racing environment | A driving task I built that trains in about six minutes, so I could do hundreds of runs. 360 runs |
+| Standard benchmarks | CartPole, Acrobot and LunarLander with their velocities hidden. 210 runs |
+| The record | The raw record of every run, one analysis script per result, and the predictions I wrote down before the runs |
+
+## Where training got stuck
+
+Early in the project the agent stopped improving. Every episode ended in a crash after about
+34 steps, roughly 13% of a lap, and the curve stayed flat for the whole 300K steps of that
+run.
+
+I had two theories about why, the reward and the camera input. Neither explained it. The rest
+of this page is how I found the real cause and how sure I am of it.
 
 ## What went wrong
 
@@ -70,7 +85,7 @@ of its five runs. Only the last is clearly different in every run.
 
 ### Theory 1: the reward function
 
-My first write-up said the old reward "silently rewards crashing". It does not. A
+My first explanation was that the old reward "silently rewards crashing". It does not. A
 [short script](analysis/phase0_reward_analysis.py) scores nine driving styles under the old
 reward. The best-scoring style is a clean lap, and crashing early scores worst. Crashing
 mid-lap is second worst on total reward, though with the discount I trained with it comes
@@ -80,7 +95,7 @@ the reward on its own made no measurable difference: 16% against 17%.
 ### Theory 2: the agent cannot see its own speed
 
 The agent chooses a speed, but from a single frame it cannot tell how fast it is already
-going. I was confident in this one and built most of the study around it.
+going. I was confident in this one and built most of the experiments around it.
 
 There is something to it: in the small environment further down, being able to see speed does
 help a little. But in DeepRacer, four frames gave 20% against 17%, a gap well inside the
@@ -124,8 +139,8 @@ its correct trainer handles episodes that run out of time differently from my De
 ## What this does not show
 
 Five runs per setting is not many. Before the runs I guessed how much they would vary from
-one to the next, and the real spread came out about three times my widest guess. So the study
-could detect less than I planned for.
+one to the next, and the real spread came out about three times my widest guess. So the
+experiments could detect less than I planned for.
 
 I wrote my predictions and pass/fail rules down before any of the runs reported here, and
 tagged that commit so I could not adjust them afterwards. The design did not arrive in one go.
@@ -150,19 +165,20 @@ Acrobot and LunarLander runs never had it, so they say nothing about the bug.
 
 The 34 steps and 13% at the top come from my first run. Its log is in
 [`deepracer/sweeps/first-runs/`](deepracer/sweeps/first-runs/). It is one run and is not part
-of the 605. The runs in the study that stayed flat sit at about 31 steps and 11% of a lap.
+of the 605. The runs among the 605 that stayed flat sit at about 31 steps and 11% of a lap.
 
 Several of my other predictions were wrong as well. They are all listed, with how each turned
 out, in [the detailed write-up](docs/full-results.md#what-i-predicted-and-what-happened).
 
 ## What else is in here
 
-The study is 605 training runs in three groups: 360 in the small racing environment, 210 on
+The 605 training runs are in three groups: 360 in the small racing environment, 210 on
 CartPole, Acrobot and LunarLander with their velocities hidden, and the 35 DeepRacer runs
 above. Three of the small-environment settings repeat another setting and reproduce it
-exactly, so 545 of the 605 are distinct. All of them share the same PPO core. [The detailed write-up](docs/full-results.md) covers
-all seven DeepRacer settings, the other two groups, how the experiments were set up, and the
-earlier agent that started this. [`results/summary.md`](results/summary.md) has every number.
+exactly, so 545 of the 605 are distinct. All of them share the same PPO core.
+[The detailed write-up](docs/full-results.md) covers all seven DeepRacer settings, the other
+two groups, how the experiments were set up, and the agents for the three race types.
+[`results/summary.md`](results/summary.md) has every number.
 
 ## The agent
 
@@ -176,6 +192,12 @@ feed the actor and the critic.
 
 PPO settings: learning rate 1e-4 with linear decay, γ = 0.99, λ = 0.95, clip 0.2, 512-step
 rollouts, 4 epochs, minibatch 128.
+
+I trained it for time trials on three tracks in sequence, then fine-tuned it to avoid
+obstacles and to race another car, each with its own reward. Those agents were trained before
+I found the bug, so they all have it. The time-trial agent completes 52% of a lap on average
+on the widest track, and 2 of 5 full laps. The numbers, a figure and recordings are in
+[the detailed write-up](docs/full-results.md#the-first-agents-three-tracks-and-three-race-types).
 
 ## Running it
 

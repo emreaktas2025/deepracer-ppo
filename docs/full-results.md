@@ -1,8 +1,8 @@
-# The study in detail
+# The project in detail
 
 The [README](../README.md) is the short version. This page has the rest: the maths behind the
 bug, all seven DeepRacer settings, every prediction I wrote down in advance and how it turned
-out, how the experiments were set up, and the earlier agent that started all of this.
+out, how the experiments were set up, and the agents trained for three tracks and three race types.
 
 A note on names. The result files call the seven DeepRacer settings "cells" C, A, D, E, B, P and
 F, call the small racing environment the "testbed", and call the bug the "dones" bug. I use
@@ -53,7 +53,7 @@ record the critic's values during the DeepRacer runs, so how often the condition
 training is not measured. The fix is the `--fix-dones` option, which keeps the flag at 1.0.
 
 I found the bug by accident while building the small racing environment. It went into the
-study as the last of four explanations to test.
+experiments as the last of four explanations to test.
 
 ## All seven DeepRacer settings
 
@@ -123,7 +123,7 @@ is no worse than real frame stacking. My theory about speed predicted it would b
 
 To check whether the bug does this somewhere other than DeepRacer, I put it into the small
 racing environment behind a switch that is off by default. That makes four settings of 10 runs
-each. The 20 runs with the correct trainer repeat runs from the main study and reproduce them
+each. The 20 runs with the correct trainer repeat runs from the main 605 and reproduce them
 exactly, so 20 runs were new.
 
 I planned this check after seeing the DeepRacer result, so it does not count as a prediction
@@ -213,7 +213,7 @@ what two frames contain.
 Five runs is few. I worked out before launching how big a difference five runs could detect,
 but I had to guess how much runs vary from one to the next, because I had only one earlier
 run. My widest guess was a spread of 5.6 steps. The spread across setting C's five runs was
-16.3. So the study could detect much less than that calculation said. Intervals from five
+16.3. So the experiments could detect much less than that calculation said. Intervals from five
 runs also tend to come out narrower than they should.
 
 Stacking frames to recover velocity is a standard trick. What is mine here is the diagnosis
@@ -271,7 +271,7 @@ not. The record of those attempts is in
 [`results/revision_audit.csv`](../results/revision_audit.csv), and their runs are still in the
 repository.
 
-The planning documents are here too, with a map in [`docs/README.md`](README.md): [the study design](specs/2026-09-27-observability-study-rev8-design.md),
+The planning documents are here too, with a map in [`docs/README.md`](README.md): [the experiment design](specs/2026-09-27-observability-study-rev8-design.md),
 [the plans for each part](plans/), [the plan for the second-environment check](exploratory/2026-10-02-dones-mechanism.md)
 and [its report](exploratory/2026-10-02-dones-mechanism-report.md). [`DONE_STATE.md`](../DONE_STATE.md)
 describes the whole project and gives a source for every number.
@@ -355,10 +355,11 @@ it when a step or reset fails, and saves its full state as it goes. A run that i
 the cluster's time limit resumes where it stopped, and refuses to resume under a different
 configuration.
 
-## Before the study: the original agent
+## The first agents: three tracks and three race types
 
-These results came first and are why I started looking. They are background and not evidence:
-one training run, five evaluation episodes each, and all of it trained with the bug.
+These agents were trained first, before I found the bug, so all of them have it. They show what
+the agent can do across tracks and race types. They are a description and not evidence: one
+training run and five evaluation episodes each.
 
 The time-trial agent was trained on three tracks in sequence:
 
