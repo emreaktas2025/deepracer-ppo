@@ -316,11 +316,16 @@ clean driving ranks:
 ```
 
 A second script, [`analysis/phase1_plateau_telemetry.py`](../analysis/phase1_plateau_telemetry.py),
-compared the stuck run with the recovered one. At the time I read it as ruling out training
-length and hyperparameters. It does not. It compares one run with one run, the two used
-different learning rates and lengths, and the logs it reads are not in this repository, so it
-cannot be re-run from here. The DeepRacer settings were designed to pull apart the two changes
-I was sure about, the new reward and the extra frames.
+compares the stuck run with the recovered one. Their logs are in
+[`deepracer/sweeps/first-runs/`](../deepracer/sweeps/first-runs/). The stuck run stays at 33 to
+35 steps for all of its 300K steps and ends at 12.7% of a lap. The recovered run is at 42
+steps by 300K and takes off between 420K and 480K.
+
+At the time I read this comparison as ruling out training length and hyperparameters. It does
+not. The recovered run took off after the point where the stuck run had already stopped, the
+two used different learning rates and entropy bonuses, and it is one run against one run. The
+DeepRacer settings were designed to pull apart the two changes I was sure about, the new
+reward and the extra frames.
 
 One caveat. The new reward can use racing-line data, and the script scores it without that
 data. From reading the code, I believe the original run trained without it as well, but I have

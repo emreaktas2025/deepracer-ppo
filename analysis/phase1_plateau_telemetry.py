@@ -1,133 +1,88 @@
 """
-Phase 1 — What does the training telemetry say about the 6% plateau?
+The two runs that started the study: the one that got stuck and the one that recovered.
 
-Phase 0 ruled out reward misspecification. This script reads the archived
-TensorBoard runs for the v1 and v2 Time-Trial training on reInvent2019_wide
-(same track, same seed 42) and compares them.
+Both are time-trial training on reInvent2019_wide with seed 42. Their logs were extracted to
+plain CSV files in deepracer/sweeps/first-runs/ (see the README there). This script prints
+episode length and lap progress through training for each, and what the comparison can and
+cannot say.
 
-The headline is `episodic_length`: under v1 it sits at ~34 steps for the entire
-300k-step run and never grows. The car drives off the track after ~34 steps,
-every episode, forever. Under v2 it climbs from 34 to 113.
+    python analysis/phase1_plateau_telemetry.py
 
-Requires the tensorboard package. The original project venv has it:
-
-    <repo>/deepracer/.venv/bin/python analysis/phase1_plateau_telemetry.py
-
-Run directories are under deepracer/runs/ and are gitignored (12M), so this
-script only runs where those artifacts exist locally.
+The two runs differ in four ways at once: reward, number of frames, learning rate with
+entropy bonus, and training length. They are one run each. So this is a description of what
+happened, not evidence for any one cause.
 """
+from __future__ import annotations
 
-import os
-import sys
+import csv
+import json
+from pathlib import Path
 
 import numpy as np
 
-try:
-    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
-except ImportError:
-    sys.exit("tensorboard not installed — see the module docstring for the venv to use.")
-
-RUNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                    "deepracer", "runs")
-
-# Same track (reInvent2019_wide), same seed (42). Only the config differs.
-V1 = "deepracer-v0__time_trial_wide__42__1776824375"
-V2 = "deepracer-v0__time_trial_wide__42__1777429506"
-
-TAGS = [
-    "charts/progress",
-    "charts/episodic_length",
-    "charts/episodic_return",
-    "losses/entropy",
-    "losses/value_loss",
-    "losses/approx_kl",
-    "losses/clip_frac",
-]
+FIRST_RUNS = Path(__file__).resolve().parent.parent / 'deepracer' / 'sweeps' / 'first-runs'
+RUNS = {'stuck_run': 'old reward, 1 frame', 'recovered_run': 'new reward, 4 frames'}
+WINDOW = 60_000
+TAGS = ('charts/episodic_length', 'charts/progress')
 
 
-def load(run):
-    path = os.path.join(RUNS, run)
-    if not os.path.isdir(path):
-        sys.exit(f"run directory not found: {path}")
-    ea = EventAccumulator(path)
-    ea.Reload()
-    available = ea.Tags()["scalars"]
-    out = {}
-    for t in TAGS:
-        if t in available:
-            s = ea.Scalars(t)
-            out[t] = (np.array([x.step for x in s]),
-                      np.array([x.value for x in s]))
+def load(name: str, root: Path = FIRST_RUNS) -> dict:
+    """{'settings': {...}, tag: (steps, values)} for one extracted run."""
+    series: dict[str, tuple[list, list]] = {}
+    with open(root / f'{name}.csv', newline='') as f:
+        for row in csv.DictReader(f):
+            steps, values = series.setdefault(row['tag'], ([], []))
+            steps.append(int(row['step'])); values.append(float(row['value']))
+    out = {tag: (np.array(s), np.array(v)) for tag, (s, v) in series.items()}
+    out['settings'] = json.loads((root / f'{name}_settings.json').read_text())['settings']
     return out
 
 
-def table(label, run):
-    d = load(run)
-    steps = d["charts/progress"][0]
-    top = steps.max()
-    print(f"\n{'=' * 92}")
-    print(f"  {label}  —  {run}   (max step {top:,})")
-    print(f"{'=' * 92}")
-    header = f"  {'step range':>19}"
-    for t in TAGS:
-        header += f"{t.split('/')[1][:11]:>13}"
-    print(header)
-    for i in range(10):
-        lo, hi = i / 10, (i + 1) / 10
-        row = f"  {int(lo * top):>8,}-{int(hi * top):>9,}"
-        for t in TAGS:
-            if t not in d:
-                row += f"{'-':>13}"
-                continue
-            st, v = d[t]
-            m = (st >= lo * top) & (st < hi * top)
-            row += f"{v[m].mean():>13.3f}" if m.sum() else f"{'-':>13}"
-        print(row)
-    return d
+def windows(run: dict, tag: str, width: int = WINDOW) -> list[tuple[int, float]]:
+    """(window start, mean value) for each full or partial window of `width` steps."""
+    steps, values = run[tag]
+    return [(lo, float(values[(steps >= lo) & (steps < lo + width)].mean()))
+            for lo in range(0, int(steps.max()) + 1, width)
+            if ((steps >= lo) & (steps < lo + width)).any()]
 
 
-def main():
+def summary(run: dict) -> dict:
+    steps, length = run['charts/episodic_length']
+    _, progress = run['charts/progress']
+    tenth = max(len(length) // 10, 1)
+    return dict(episodes=len(length), last_step=int(steps.max()),
+                length_first=float(length[:tenth].mean()), length_last=float(length[-tenth:].mean()),
+                progress_last=float(progress[-tenth:].mean()))
+
+
+def main() -> None:
     print(__doc__)
-    d1 = table("v1  (single frame, ratio reward, lr 1.5e-4, ent 0.02)", V1)
-    d2 = table("v2  (4-frame stack, absolute reward, lr 1.0e-4, ent 0.015)", V2)
-
-    len1 = d1["charts/episodic_length"][1]
-    len2 = d2["charts/episodic_length"][1]
-    prog1 = d1["charts/progress"][1]
-    prog2 = d2["charts/progress"][1]
-    st2 = d2["charts/progress"][0]
-
-    # When does v2 first beat v1's final performance, and at what step?
-    v1_asymptote = prog1[int(0.8 * len(prog1)):].mean()
-    window = 200
-    smooth2 = np.convolve(prog2, np.ones(window) / window, mode="valid")
-    idx = np.argmax(smooth2 > v1_asymptote)
-    crossover = st2[idx + window - 1] if smooth2.max() > v1_asymptote else None
-
-    print(f"\n{'=' * 92}")
-    print("  FINDINGS")
-    print(f"{'=' * 92}")
+    runs = {name: load(name) for name in RUNS}
+    for name, label in RUNS.items():
+        r, s = runs[name], summary(runs[name])
+        st = r['settings']
+        print(f"\n{name} ({label}; learning rate {st['learning_rate']}, entropy bonus {st['ent_coef']}, "
+              f"budget {int(st['total_timesteps']):,} steps; log ends at {s['last_step']:,})")
+        print(f"  {'steps':>12}  {'episode length':>15}  {'lap progress':>13}")
+        prog = dict(windows(r, 'charts/progress'))
+        for lo, length in windows(r, 'charts/episodic_length'):
+            print(f"  {lo // 1000:>5}K-{(lo + WINDOW) // 1000:>4}K  {length:>15.1f}  {prog[lo]:>12.1f}%")
+    stuck, rec = summary(runs['stuck_run']), runs['recovered_run']
+    at_300k = [v for lo, v in windows(rec, 'charts/episodic_length') if lo + WINDOW <= 300_000][-1]
+    took_off = next((lo for lo, v in windows(rec, 'charts/episodic_length') if v > 50), None)
     print(f"""
-  Episode length  v1: {len1[:len(len1)//10].mean():5.1f} -> {len1[-len(len1)//10:].mean():5.1f} steps  (flat across 300k steps)
-                  v2: {len2[:len(len2)//10].mean():5.1f} -> {len2[-len(len2)//10:].mean():5.1f} steps
+What this shows
+  The stuck run stays at {stuck['length_first']:.0f} to {stuck['length_last']:.0f} steps per episode for its whole 300K steps
+  and ends at {stuck['progress_last']:.1f}% of a lap.
+  The recovered run is at {at_300k:.0f} steps per episode by 300K and first averages over 50 in the
+  window starting at {took_off // 1000}K. That is after the point where the stuck run stopped.
 
-  Progress        v1: {prog1[:len(prog1)//10].mean():5.1f}% -> {v1_asymptote:5.1f}%
-                  v2: {prog2[:len(prog2)//10].mean():5.1f}% -> {prog2[-len(prog2)//10:].mean():5.1f}%
-
-  v2 passes v1's asymptote at step {crossover:,} -- inside v1's own 300k budget.
-  => TRAINING BUDGET IS RULED OUT as the cause of the plateau.
-
-  v1 ran with a HIGHER learning rate (1.5e-4 vs 1.0e-4) and a HIGHER entropy
-  bonus (0.02 vs 0.015) than v2, yet reached LOWER entropy and stopped
-  improving. v1 was not starved of exploration or step size by its
-  hyperparameters; it converged.
-
-  v1 approx_kl and clip_frac decay to 0.000. Combined with anneal_lr=true, the
-  policy stops changing entirely in the last third of training. This explains
-  why v1 never escaped, but not why it plateaued -- progress was already flat
-  from ~120k, long before the policy froze.
+What it does not show
+  It does not rule out training length: the recovered run only took off after 300K.
+  It does not rule out the training settings: the two runs used different ones.
+  It is one run against one run with the same seed.
 """)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

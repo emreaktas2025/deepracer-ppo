@@ -17,7 +17,8 @@ Criteria (episodic_length, 30K-step bins):
     escape secondary:       last bin - first bin > 15
     no-escape:              neither, at >= 250K steps observed
 
-Run with the project venv that has tensorboard (see phase1 docstring).
+Needs tensorboard, and the TensorBoard logs of those five runs under deepracer/runs/. Those
+logs are not in this repository, so this script is kept as the record of the criteria.
 """
 
 import glob
@@ -29,7 +30,7 @@ import numpy as np
 try:
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 except ImportError:
-    sys.exit("tensorboard not installed — see analysis/phase1_plateau_telemetry.py.")
+    sys.exit("tensorboard not installed (pip install tensorboard).")
 
 RUNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
                     "deepracer", "runs")

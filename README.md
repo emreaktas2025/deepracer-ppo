@@ -148,8 +148,9 @@ much either adds on top of it.
 The bug has only been put into two places: DeepRacer and my small environment. The CartPole,
 Acrobot and LunarLander runs never had it, so they say nothing about the bug.
 
-The 34 steps and 13% at the top come from my first run, whose logs are not in this
-repository. The runs here that stayed flat sit at about 31 steps and 11% of a lap.
+The 34 steps and 13% at the top come from my first run. Its log is in
+[`deepracer/sweeps/first-runs/`](deepracer/sweeps/first-runs/). It is one run and is not part
+of the 605. The runs in the study that stayed flat sit at about 31 steps and 11% of a lap.
 
 Several of my other predictions were wrong as well. They are all listed, with how each turned
 out, in [the detailed write-up](docs/full-results.md#what-i-predicted-and-what-happened).
@@ -187,7 +188,7 @@ conda activate deepracer
 ```
 
 ```bash
-python -m pytest -m "not slow" tests           # 621 tests, about 1.5 minutes
+python -m pytest -m "not slow" tests           # 624 tests, about 1.5 minutes
 python analysis/phase0_reward_analysis.py      # the reward check, under a second
 python -m analysis.all                         # rebuilds every table in results/
 python -m analysis.figures                     # the figures
