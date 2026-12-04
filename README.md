@@ -183,9 +183,11 @@ The raw record of every run is committed, so everything except re-running DeepRa
 any machine with Python 3.12.
 
 ```bash
-python -m pip install swig==4.5.0          # Box2D needs it while it builds
 python -m pip install -r requirements.txt
 ```
+
+Box2D, which LunarLander uses, builds from source and needs the SWIG tool first
+(`brew install swig` on a Mac, `apt-get install swig` on Linux).
 
 [`requirements.txt`](requirements.txt) pins every package. To check it, I installed it into an
 empty environment, ran the tests, and re-ran two of the saved CartPole runs. Both came out
