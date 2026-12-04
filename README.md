@@ -191,8 +191,10 @@ Box2D, which LunarLander uses, builds from source and needs the SWIG tool first
 
 [`requirements.txt`](requirements.txt) pins every package. To check it, I installed it into an
 empty environment, ran the tests, and re-ran two of the saved CartPole runs. Both came out
-identical to the saved records. That was on the same machine that made the runs; I have not
-checked another one.
+identical to the saved records. That was on the same machine that made the runs. On a
+different kind of processor the numbers are not bit-for-bit the same: the tests also run on
+GitHub's Linux machines, and the one check that compares training output exactly is skipped
+there because it differs in the last digits.
 
 ```bash
 python -m pytest -m "not slow" tests           # 628 tests, 2 to 3 minutes
