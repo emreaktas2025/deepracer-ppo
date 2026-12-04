@@ -272,9 +272,9 @@ not. The record of those attempts is in
 repository.
 
 The planning documents are here too, with a map in [`docs/README.md`](README.md): [the experiment design](specs/2026-09-27-observability-study-rev8-design.md),
-[the plans for each part](plans/), [the plan for the second-environment check](exploratory/2026-10-02-dones-mechanism.md)
-and [its report](exploratory/2026-10-02-dones-mechanism-report.md). [`DONE_STATE.md`](../DONE_STATE.md)
-describes the whole project and gives a source for every number.
+[the plan for the second-environment check](exploratory/2026-10-02-dones-mechanism.md)
+and [its report](exploratory/2026-10-02-dones-mechanism-report.md). The step-by-step build plans are no
+longer in the tree; they are in the history, under `docs/plans/` at the tag `results-v8`.
 
 ## The reward check
 

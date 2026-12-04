@@ -1,7 +1,7 @@
 # Testbed validity — findings that block the T1–T5 sweep
 
 **Date:** 2026-09-08, updated 2026-09-09 · **Status:** C1-C3 resolved (spec Revisions 2-3); a third failure of the same family found after the grid ran (F4, below)
-**Branch:** `testbed-foundations` · **Plan:** `docs/plans/2026-09-08-testbed-foundations.md`
+**Branch:** `testbed-foundations` · **Plan:** `docs/plans/2026-09-08-testbed-foundations.md` (in the history at the tag `results-v8`)
 **Spec:** `docs/specs/2026-09-08-observability-plateau-study-design.md`
 
 The testbed described in spec §4 is built, tested and behaves as its plan specified. **It does

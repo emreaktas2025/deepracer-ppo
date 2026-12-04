@@ -47,7 +47,8 @@ configuration directory:
 | `DR_SIF` | a prebuilt Apptainer image, so array tasks never build concurrently |
 
 The runs in this repository were made with a harness modified to do exactly that; the
-modifications are described in `docs/plans/2026-09-27-rev8-plan1-deepracer-pace.md`.
+modifications are described in a build plan that is kept in the history:
+`git show results-v8:docs/plans/2026-09-27-rev8-plan1-deepracer-pace.md`.
 
 ## Commit ids
 

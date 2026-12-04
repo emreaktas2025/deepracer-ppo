@@ -252,7 +252,7 @@ analysis/               one script per result
 protocol/               the predictions and rules, frozen before the runs
 results/                generated tables and figures
 tests/                  one file per module
-docs/                   the detailed write-up, design notes and plans (map in docs/README.md)
+docs/                   the detailed write-up and design notes (map in docs/README.md)
 ```
 
 ## Notes
