@@ -16,9 +16,9 @@ sighted seeds, so tight sizing is fragile; the cap is used instead.
 
 The family size is 5 although T3's actual Holm family is 3
 ({ordered_k4, sighted_k1, gru_k1} vs k=1, analysis.testbed_v8_verdicts):
-sizing at 5 is conservative relative to 3 (final-review ruling I3).
+sizing at 5 is conservative relative to 3.
 
-Equivalence power (ruling I1): P(declare equivalent | true difference 0) by
+Equivalence power: P(declare equivalent | true difference 0) by
 simulation, 95% CI and ±0.05 margin, learnability between-seed SD, at the
 decision's own bootstrap resample count (stats.N_BOOT) and 1,000 simulations
 (as analysis/deepracer_power.py), with its Monte Carlo SE. Superiority power at

@@ -47,7 +47,7 @@ def test_unknown_cap_mode_is_rejected():
         train(TestbedConfig(cap_mode='nope'), total_timesteps=128, seed=0, num_steps=64)
 
 
-# Final fix wave (minor): bootstrap only when the episode hit the step cap.
+# Bootstrap only when the episode hit the step cap.
 # Reaching the end of the track is a true terminal (a finish), never a time-out.
 
 def _finishable(**kw):

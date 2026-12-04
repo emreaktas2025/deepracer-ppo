@@ -15,7 +15,7 @@ sighted agent brake from top speed to the slowest tier, which takes ~48
 cells at inertia=0.96, so 12/16 rays violated the spec's own requirement.
 52 = 48 + noise headroom; 64 is the next step up.
 
-Nested-observation dominance (spec §0.6, final-review ruling I2): the rays
+Nested-observation dominance (spec §0.6): the rays
 are the curvature of the next N cells and the tracks are prefix-identical
 across ray counts (tests/test_testbed_dominance.py), so a rays-64 policy can
 ignore its last 12 rays and play the best rays-52 policy. Since ceilings are

@@ -1,12 +1,12 @@
 """
-Fix round 1 (see ceiling_search.py's f42a277): a raw cache entry in
+As in ceiling_search.py (f42a277), a raw cache entry in
 learnability_gate.py must carry a `provenance` fingerprint (the adopted
 overrides, base config, budget, seed and train() hyperparameters) and a
 cached record whose provenance doesn't match the current run must raise
 SystemExit *before* any training runs, rather than being silently reused or
 overwritten.
 
-Final fix wave: raw outputs live under RAW/<overrides_hash>/, so results for
+Raw outputs live under RAW/<overrides_hash>/, so results for
 a different adopted configuration are never overwritten or read, and the
 gate file records the overrides it ran with, written atomically.
 """
@@ -165,7 +165,7 @@ def test_gate_refuses_to_run_without_an_adopted_configuration(tmp_path, monkeypa
         learnability_gate.main([])
 
 
-# Plan 4 Task 9 ruling 6: the gate runs only on an adopted file that records
+# The gate runs only on an adopted file that records
 # the nested-observation dominance rule -- its ceilings are then the dominated
 # ones, which is what the 0.70 x sighted-ceiling threshold must use.
 
@@ -209,7 +209,7 @@ def test_gate_refuses_the_committed_pre_dominance_verdict(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize('ceilings', [None, {}, {'blind_k1': 0.7}])
 def test_gate_refuses_an_adopted_file_without_a_sighted_ceiling(tmp_path, monkeypatch, ceilings):
-    # Fix round 1, item 7: a clear SystemExit, not a KeyError/TypeError.
+    # A clear SystemExit, not a KeyError/TypeError.
     results = tmp_path / 'results'
     _adopted(results)
     d = json.loads((results / 'ceiling_gate_adopted.json').read_text())

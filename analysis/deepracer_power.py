@@ -9,7 +9,7 @@ so the seed SD is bracketed at 1x, 3x and 10x the within-seed noise of the
 archived run's final-window mean. A non-significant comparison is read
 against these numbers.
 
-It also states the D-A equivalence test's power (final-review ruling I1):
+It also states the D-A equivalence test's power:
 P(declare equivalent | true difference 0) at the registered n, 95% CI and
 ±10-step margin, for each seed-SD bracket. Where it is low, an inconclusive
 D-A clause is the expected outcome, not evidence against equivalence.

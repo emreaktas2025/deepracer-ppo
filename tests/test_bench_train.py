@@ -130,8 +130,8 @@ def test_gru_update_takes_one_optimizer_step_per_chunk_when_chunks_equal_batch_s
 def test_gru_group_chunks_stays_within_10pct_of_ceil_steps_over_batch_size(mean_len):
     # Acrobot shape (T=256, B=16, batch_size=64): ceil(N/batch_size) = 64 is
     # exactly how many minibatches/epoch the MLP arms take via
-    # ppo_core.ppo_update -- the step count the Critical review ruling
-    # required the GRU arm to match. Mixed chunk lengths (unlike the
+    # ppo_core.ppo_update -- the step count the GRU arm
+    # is required to match. Mixed chunk lengths (unlike the
     # single-episode-length test above) exercise real bin-packing
     # fragmentation: the old "keep adding until count >= batch_size" rule
     # gave 0.766-0.891x this target at these three mean lengths (measured
@@ -231,7 +231,7 @@ def test_full_cartpole_reaches_the_zoo_gate():
     assert final_window_mean_return(r, 100_000) >= 450.0
 
 
-# --- C1: deterministic evaluation of the final policy (the gate metric) ---
+# --- deterministic evaluation of the final policy (the gate metric) ---
 
 def _fresh_agent(name, arm):
     from benchmarks.envs import ENV_SPECS, make_env

@@ -17,8 +17,8 @@ instrument, not an arm.
 Step rewards are scaled by `OptimizerConfig.reward_scale` before GAE and the
 update: positive scaling leaves optimal policies unchanged, but raw
 discounted returns/values of ~64 (not the per-step reward) swamp the policy
-gradient under the shared `clip_grad_norm` with the value gradient (fix
-round 1: value grad ~34 vs. policy grad ~0.046, starving the policy of
+gradient under the shared `clip_grad_norm` with the value gradient (measured:
+value grad ~34 vs. policy grad ~0.046, starving the policy of
 gradient signal). `train_class_policy` divides `cfg.reward_scale` back out
 before applying `opt.reward_scale`, so the optimiser's effective scale is
 `opt.reward_scale` x raw cells, regardless of the env's own `reward_scale`,

@@ -236,7 +236,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
     if run_dir is not None:
         manifest_config = dict(cell_config, **manifest_hparams(args))
         # v2's 30% racing-line term reads WORLD_NAME in this process and falls
-        # back to the centerline score when it is unset (C1). Recording it puts
+        # back to the centerline score when it is unset. Recording it puts
         # it under the config hash, so a resume under a different value is
         # refused by start_session. Not a checkpoint/CELL_CONFIG_KEYS field.
         manifest_config['racing_line_world'] = os.environ.get('WORLD_NAME') or None
@@ -460,7 +460,7 @@ def run(hparams: dict = {}, pretrained_path: str = None, resume: bool = False,
 
         # No post-loop full save needed: normal completion saves via the
         # update == num_updates branch, and a requested stop saves in its block.
-        # Ruling: skip the final save only when run_dir is set and the loop was
+        # Skip the final save only when run_dir is set and the loop was
         # stopped by a signal; without run_dir, keep legacy behaviour exactly
         # (a stopped run still saves models/{agent.name}.pt).
         if not (run_dir is not None and stop_requested['flag']):

@@ -60,7 +60,7 @@ def test_too_few_steady_points_is_reported_not_fitted(tmp_path):
 
 
 def test_heading_rate_radius_from_only_five_steady_points(tmp_path):
-    # I6: at 1.2 m/s and 10 deg the car leaves the track around step 14, too
+    # At 1.2 m/s and 10 deg the car leaves the track around step 14, too
     # few points for the circle fit; the heading-rate estimate still works.
     # Counter-clockwise arc; heading is the tangent, wrapped to (-180, 180]
     # and crossing +/-180 mid-arc to exercise the unwrap.

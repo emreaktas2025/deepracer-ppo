@@ -11,7 +11,7 @@ def test_monotone_in_sd():
     assert seeds_for_power(0.06) <= seeds_for_power(0.07) <= seeds_for_power(0.09)
 
 
-# Final fix wave: the power file records the budget and overrides hash it was
+# The power file records the budget and overrides hash it was
 # computed for, and is written atomically; a BLOCKED gate is refused clearly.
 import json  # noqa: E402
 
@@ -55,8 +55,6 @@ def test_power_refuses_a_blocked_or_unprovenanced_gate(tmp_path, monkeypatch, kw
         testbed_power.main()
     assert not (tmp_path / 'results' / 'testbed_power.json').exists()
 
-
-# ================================================ final fix wave (I1, I3)
 
 def test_power_adds_equivalence_power_and_keeps_every_key(tmp_path, monkeypatch):
     from analysis import stats

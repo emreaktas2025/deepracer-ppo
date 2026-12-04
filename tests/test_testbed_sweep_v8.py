@@ -75,8 +75,8 @@ def test_guard_refuses_when_head_does_not_descend_from_the_tag(monkeypatch):
 
 
 def test_v8_cell_extras_match_the_pre_refactor_grid_functions():
-    # Hardcoded from grid_v8_t2..t5 as they read before the Task 8 refactor
-    # (Plan 4 Task 8 controller ruling 1): this is the ground truth the
+    # Hardcoded from grid_v8_t2..t5 as they read before V8_CELL_EXTRAS
+    # was factored out: this is the ground truth the
     # refactored GRIDS_V8 functions must keep reproducing via V8_CELL_EXTRAS.
     assert sweep.V8_CELL_EXTRAS == {
         'T2v8': {f'k{k}': dict(num_frames=k) for k in (1, 2, 3, 4)},
@@ -137,7 +137,7 @@ def test_legacy_build_jobs_output_is_unchanged_by_the_budget_default_change():
 
 
 # ---------------------------------------------------------------------------
-# Final-review ruling I1: the guard freezes budget, seeds and configuration.
+# The guard freezes budget, seeds and configuration.
 
 def _git(tag='prereg-v8\n', ancestor=0, shown=None, porcelain=''):
     """A fake `subprocess.run` for the git calls the guard makes. `shown`
@@ -294,7 +294,7 @@ def test_resume_refuses_a_cached_run_with_another_config_or_budget(results, tmp_
     assert path.read_bytes() == before
 
 
-# Round 2 (concern 4): the cross-checks are importable for build_protocol.
+# The cross-checks are importable for build_protocol.
 
 def test_check_gate_inputs_is_reusable_and_accepts_a_consistent_triple(results):
     load = lambda n: json.loads((results / n).read_text())  # noqa: E731
@@ -309,7 +309,7 @@ def test_check_gate_inputs_is_reusable_and_accepts_a_consistent_triple(results):
         sweep.check_gate_inputs({}, learn, power)
 
 
-# Plan 2 re-review minor 1 (Plan 4 Task 9 ruling 6): the adopted file must
+# The adopted file must
 # carry the dominance rule the search now applies, and the learnability gate
 # must have run against that file's dominated sighted ceiling.
 
@@ -356,7 +356,7 @@ def test_check_gate_inputs_refuses_the_pre_dominance_adopted_verdict(results):
 
 
 def test_t5_cells_use_the_gates_own_inertias():
-    # Final review minor: V8_CELL_EXTRAS imports T5_INERTIAS from testbed.gates
+    # V8_CELL_EXTRAS imports T5_INERTIAS from testbed.gates
     # (the inertias the T5 predictions were derived at), never a retyped copy.
     import testbed.gates as gates
     import testbed.sweep as sweep

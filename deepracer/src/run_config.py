@@ -57,7 +57,7 @@ def session_seed(seed: int, update: int, run_dir_mode: bool) -> int:
 
     Legacy (no --run-dir): seed + update, unchanged. Under --run-dir, seeds
     0-4 are requeued at similar updates, and seed s at update u would share
-    seed s+1's stream at update u-1 (finding I4), so the pair is hashed
+    seed s+1's stream at update u-1, so the pair is hashed
     through a SeedSequence instead.
     """
     if not run_dir_mode:

@@ -9,7 +9,7 @@ step at which they ENDED; only complete bins count):
 Cell: escapes if >= 3/5 seeds escape; C reproduces if >= 4/5 seeds plateau.
 If C does not reproduce or P does not escape, every other cell is descriptive only.
 
-Decisions (final-review rulings I1, I2, I4):
+Decisions:
   - {A,D,E,B,F} vs C is the one Holm family (one-sided alpha FAMILY_ALPHA):
     the step-down is the decision, each member reports its step-matched
     one-sided bounds (stats.holm_family).
@@ -35,7 +35,7 @@ from analysis import stats
 BIN = 30_000
 BUDGET = 700_000
 FAMILY = ('A', 'D', 'E', 'B', 'F')     # each vs C, Holm-corrected
-FAMILY_ALPHA = 0.05                    # one-sided family alpha (spec §0.6, ruling 24)
+FAMILY_ALPHA = 0.05                    # one-sided family alpha (spec §0.6)
 EQ_MARGIN_STEPS = 10.0
 MIN_FINAL_STEP = 690_000               # spec §6: no early stopping
 REQUIRED_SEEDS = 5

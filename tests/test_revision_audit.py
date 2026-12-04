@@ -34,7 +34,7 @@ def test_revision_1_uses_the_spec_files_creation_commit():
 
 
 def test_main_writes_into_the_given_results_dir(tmp_path):
-    # Plan 4 Task 9 ruling 5: analysis.all passes --results through.
+    # analysis.all passes --results through.
     from analysis import revision_audit
     revision_audit.main(tmp_path)
     rows = list(__import__('csv').DictReader(open(tmp_path / 'revision_audit.csv', encoding='utf-8')))
@@ -43,7 +43,7 @@ def test_main_writes_into_the_given_results_dir(tmp_path):
 
 
 def test_commit_hashes_are_12_characters():
-    # Final review minor: a fixed abbreviation, so the audit does not change
+    # A fixed abbreviation, so the audit does not change
     # when the repository grows and git lengthens its default %h.
     cls = yaml.safe_load((ROOT / 'protocol/revision_classification.yaml').read_text())
     rows = build(SPEC_PATHS, cls)

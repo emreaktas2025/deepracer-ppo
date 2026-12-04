@@ -1,5 +1,5 @@
 #!/bin/bash
-# Geometry probe in its own isolated sim session (plan 1, Task 9).
+# Geometry probe in its own isolated sim session.
 #   PY=... bash pace/run_geometry_probe.sh OUT_DIR [MAX_STEPS]
 set -euo pipefail
 OUT="${1:?usage: run_geometry_probe.sh OUT_DIR [MAX_STEPS]}"

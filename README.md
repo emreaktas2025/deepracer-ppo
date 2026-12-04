@@ -148,7 +148,7 @@ conda activate deepracer
 ```
 
 ```bash
-python -m pytest -m "not slow" tests           # 633 tests, about 2.5 minutes
+python -m pytest -m "not slow" tests           # 621 tests, about 1.5 minutes
 python analysis/phase0_reward_analysis.py      # the reward check, under a second
 python -m analysis.all                         # rebuilds every table in results/
 python -m analysis.figures                     # the figures

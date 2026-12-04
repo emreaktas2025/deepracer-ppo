@@ -1,6 +1,6 @@
 """
 pace/submit.sh refuses to submit the Revision 8 array unless the prereg-v8
-tag exists and HEAD descends from it (final review I5). The script runs from
+tag exists and HEAD descends from it. The script runs from
 a tmp copy of the repo layout with fake `git` and `sbatch` on PATH, so nothing
 touches the real repository, its logs/ directory or SLURM.
 """
@@ -64,5 +64,5 @@ def test_refuses_without_the_tag_or_off_its_descendants(tmp_path, tag, ancestor)
 
 def test_only_the_array_submit_is_guarded():
     # The ICE probe runs after the freeze but is instrument data (spec §0.6);
-    # the ruling guards the array only.
+    # the guard covers the array only.
     assert 'prereg-v8' not in (ROOT / 'pace' / 'submit_probe.sh').read_text()

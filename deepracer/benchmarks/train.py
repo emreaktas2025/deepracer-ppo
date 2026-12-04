@@ -4,7 +4,7 @@ study's PPO core with the zoo hyperparameters, separate actor/critic, and
 value-loss clipping off. Time-outs bootstrap from the pre-reset final
 observation; terminations do not.
 
-Per-run env seeds are spaced by `seed * 1_000_003` (a controller ruling, not
+Per-run env seeds are spaced by `seed * 1_000_003` (my choice, not
 the zoo recipe): `ListVecEnv` resets env i for its k-th time with
 `seed + i + B*k`, so two runs whose base seeds differ by less than roughly
 `B * (n_resets)` would otherwise draw overlapping reset-seed streams once

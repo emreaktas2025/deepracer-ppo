@@ -102,7 +102,7 @@ def t5(records, t5_predictions: dict, rng) -> dict:
             clauses[f'inertia {inertia}: descriptive'] = dict(stats.superior(k4, k1, rng),
                                                               label=stats.DESCRIPTIVE, holds=False)
     if all(c['label'] == stats.DESCRIPTIVE for c in clauses.values()):
-        # No inertia has a present/absent prediction: nothing is tested (ruling I6).
+        # No inertia has a present/absent prediction: nothing is tested.
         return dict(status='not testable', label=stats.NOT_TESTABLE, prediction_holds=False, clauses=clauses)
     return _verdict(clauses, status='tested')
 

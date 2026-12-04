@@ -77,7 +77,7 @@ def test_train_class_policy_requires_timeout_cap_mode():
 def test_optimiser_learns_the_sighted_class_on_an_easy_track():
     # Review Focus 3: the optimiser must be able to find a good policy where one exists.
     # num_rays=52 keeps the ray horizon (>48 cells) past the ~48-cell braking distance,
-    # so the information ceiling here is not the bottleneck (fix round 1).
+    # so the information ceiling here is not the bottleneck.
     from dataclasses import replace
     from testbed.ceiling import OptimizerConfig
     torch.set_num_threads(4)

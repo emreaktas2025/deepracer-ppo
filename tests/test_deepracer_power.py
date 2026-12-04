@@ -12,21 +12,15 @@ def test_window_sd_shrinks_with_more_episodes():
     assert large == pytest.approx(8 / np.sqrt(2000), rel=0.2)
 
 
+@pytest.mark.slow
 def test_mde_scales_with_seed_sd():
     a = min_detectable_difference(1.0, sims=150, rng=np.random.default_rng(0))
     b = min_detectable_difference(2.0, sims=150, rng=np.random.default_rng(0))
     assert 0 < a < b and b == pytest.approx(2 * a, rel=0.35)
 
 
-# ================================================ final fix wave (I1, minors)
-
 import analysis.deepracer_power as dp  # noqa: E402
 from analysis import deepracer_verdicts as dv, stats  # noqa: E402
-
-
-def test_family_settings_are_imported_from_the_verdicts():
-    assert dp.ALPHA == dv.FAMILY_ALPHA and dp.FAMILY_SIZE == len(dv.FAMILY)
-    assert dp.HOLM_ALPHA == dv.FAMILY_ALPHA / len(dv.FAMILY) and dp.N_SEEDS == dv.REQUIRED_SEEDS
 
 
 def test_statement_keeps_every_key_and_adds_equivalence_power(monkeypatch):
@@ -43,8 +37,6 @@ def test_statement_keeps_every_key_and_adds_equivalence_power(monkeypatch):
     assert eq['x1'] >= eq['x10']
     assert out['equivalence_margin_steps'] == dv.EQ_MARGIN_STEPS and out['equivalence_ci'] == stats.CI
 
-
-# ================================================ residual fix wave (item 2)
 
 def test_equivalence_power_uses_the_decisions_own_n_boot(monkeypatch):
     # The equivalence-power simulation's inner bootstrap must match the

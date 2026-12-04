@@ -66,7 +66,7 @@ def test_smoke_search_writes_its_outputs(tmp_path):
 
 def test_smoke_without_out_is_refused():
     """`--smoke` must never be able to write into the real output
-    directories (fix round 1, item 1): missing `--out` is an argparse error,
+    directories: missing `--out` is an argparse error,
     not a run against `results/` or `sweeps/rev8/ceiling/`."""
     from testbed import ceiling_search
     with pytest.raises(SystemExit):
@@ -129,7 +129,7 @@ def test_write_outcome_removes_the_other_verdict_file(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Nested-observation dominance in the search decision (spec §0.6, ruling I2).
+# Nested-observation dominance in the search decision (spec §0.6).
 # Synthetic cached records only; no training runs.
 
 def _gate_rec(ceiling_search, overrides, **ceilings):
@@ -232,7 +232,7 @@ def test_evaluate_search_rows_applies_gates_to_dominated_values_only():
 
 
 # ---------------------------------------------------------------------------
-# Round 2 (controller ruling on concern 1): the extra classes and T5 inertia
+# The extra classes and T5 inertia
 # ceilings are also computed at the adopted configuration's evaluated
 # smaller-ray sibling, so dominance covers every class ceiling.
 

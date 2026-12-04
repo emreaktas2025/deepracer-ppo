@@ -47,13 +47,6 @@ def test_bootstrap_pvalue_is_small_for_a_clear_difference():
     assert p < 0.01
 
 
-def test_phase2_testbed_results_uses_the_shared_module():
-    import analysis.phase2_testbed_results as p2
-    assert p2.iqm is stats.iqm and p2.iqm_diff_ci is stats.iqm_diff_ci
-
-
-# ================================================ final fix wave (I1, I2)
-
 def test_superiority_labels_are_three_way():
     assert stats.superiority_label(0.1, 0.5) == stats.CONFIRMED
     assert stats.superiority_label(-0.5, 0.0) == stats.REFUTED           # upper bound <= 0

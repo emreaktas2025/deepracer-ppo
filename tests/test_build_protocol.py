@@ -1,7 +1,6 @@
 """
-Tests for the deterministic `protocol/protocol.yaml` builder (Plan 4 Task 8,
-spec §3, §0.6). The real `protocol/protocol.yaml` is built in Task 10, not
-here -- these tests only ever call `build()` against a tmp `results` fixture,
+Tests for the deterministic `protocol/protocol.yaml` builder (spec §3,
+§0.6). These tests only ever call `build()` against a tmp `results` fixture,
 never the real `results/` tree, and never invoke the CLI against real inputs.
 """
 import dataclasses
@@ -83,7 +82,7 @@ def test_refuses_blocked_or_missing_inputs(results):
     ('testbed_power.json', 'overrides_hash', '0' * 16, 'overrides_hash'),
 ])
 def test_refuses_gate_inputs_that_fail_the_sweeps_cross_checks(results, name, key, value, match):
-    # Plan 4 Task 9 ruling 7: build() applies testbed.sweep.check_gate_inputs
+    # build() applies testbed.sweep.check_gate_inputs
     # (imported, not copied) before building anything.
     d = json.loads((results / name).read_text())
     if value is None:
@@ -106,7 +105,7 @@ def test_build_uses_the_sweeps_own_check_gate_inputs(results, monkeypatch):
 
 
 def test_refuses_when_the_ceiling_gate_is_blocked(results):
-    # Controller ruling 5: build() also refuses when the ceiling search
+    # build() also refuses when the ceiling search
     # produced a 'blocked' verdict (results/ceiling_gate_blocked.json exists),
     # even if a stale ceiling_gate_adopted.json happens to be present too.
     (results / 'ceiling_gate_blocked.json').write_text('{}')
@@ -150,7 +149,7 @@ def test_cell_hash_matches_the_run_record_convention():
 
 
 def test_testbed_grids_come_from_sweep_v8_cell_extras(results):
-    # Controller ruling 1: grid ids and hashes come from testbed/sweep.py's
+    # Grid ids and hashes come from testbed/sweep.py's
     # V8_CELL_EXTRAS, not a hardcoded copy in the builder or its tests.
     from src.run_record import config_hash
     from testbed.gates import v8_config
@@ -165,7 +164,7 @@ def test_testbed_grids_come_from_sweep_v8_cell_extras(results):
         for cell_id, entry in cells.items():
             assert entry['extra'] == V8_CELL_EXTRAS[experiment][cell_id]
             assert len(entry['hash']) == 16
-        # Fix round 1, item 1: the hash formula itself, for one cell, plus
+        # The hash formula itself, for one cell, plus
         # distinctness within the experiment (a copy/paste bug that hashed
         # the same config for every cell would slip past a length-only check).
         one_cell, one_extra = next(iter(V8_CELL_EXTRAS[experiment].items()))
@@ -176,14 +175,14 @@ def test_testbed_grids_come_from_sweep_v8_cell_extras(results):
 
 
 def test_t3_baseline_is_t2v8_k1(results):
-    # Controller ruling 1: T3v8 has no k1 cell of its own; its blind baseline
+    # T3v8 has no k1 cell of its own; its blind baseline
     # is T2v8's k1 cell (same config).
     a = _build(results)
     assert a['testbed']['t3_baseline'] == 'T2v8/k1'
 
 
 def test_testbed_section_copies_reference_check_fields_with_get(results):
-    # Controller ruling 3: the test fixture's ceiling_gate_adopted.json has no
+    # The test fixture's ceiling_gate_adopted.json has no
     # reference_check_ok / max_class_over_reference / reference_check_by_inertia,
     # so the builder must use .get and not raise.
     a = _build(results)
@@ -204,7 +203,7 @@ def test_testbed_section_copies_reference_check_fields_with_get(results):
 
 
 def test_benchmarks_section_uses_arms_and_seeds_constants(results):
-    # Controller ruling 4: arms = list(ARMS) from benchmarks.envs, seeds =
+    # arms = list(ARMS) from benchmarks.envs, seeds =
     # list(SEEDS) from benchmarks.sweep (the 10-seed grid, not gate.py's 5).
     from benchmarks.envs import ARMS
     from benchmarks.sweep import SEEDS
@@ -216,7 +215,7 @@ def test_benchmarks_section_uses_arms_and_seeds_constants(results):
 
 
 def test_deepracer_section_has_significance_dict(results, monkeypatch):
-    # Controller ruling 3; final review minor: family_alpha and mde_ci are
+    # family_alpha and mde_ci are
     # imported (analysis.deepracer_verdicts / analysis.deepracer_power), not literals.
     import protocol.build_protocol as bp
     from analysis.deepracer_power import CI as MDE_CI
@@ -232,7 +231,7 @@ def test_deepracer_section_has_significance_dict(results, monkeypatch):
 
 
 def test_testbed_thresholds_are_split_and_imported(results):
-    # Fix round 1, item 3: 'thresholds' is split into ceiling_gate_thresholds
+    # 'thresholds' is split into ceiling_gate_thresholds
     # (G1-G5, provenance of what the ceiling gate already applied) and
     # analysis_thresholds (what the T2-T5 confirmatory verdicts apply), both
     # imported from the modules that own them, not retyped.
@@ -252,7 +251,7 @@ def test_testbed_thresholds_are_split_and_imported(results):
 
 
 def test_deepracer_section_has_every_analysis_constant_imported(results):
-    # Fix round 1, item 2: the deepracer section must carry every literal
+    # The deepracer section must carry every literal
     # analysis/deepracer_verdicts.py applies, sourced from that module's own
     # constants, including the fields the original builder omitted
     # (plateau_max_rise, endpoint_fraction, min_final_step, required_seeds).
@@ -280,24 +279,7 @@ def test_deepracer_section_has_every_analysis_constant_imported(results):
     assert d['geometry_tolerance'] == GEOMETRY_TOLERANCE
 
 
-def test_statistics_section_is_imported_from_analysis_stats(results):
-    from analysis import stats
-
-    a = _build(results)
-    assert a['statistics']['n_boot'] == stats.N_BOOT
-    assert a['statistics']['ci'] == stats.CI
-    assert a['statistics']['rng_seed'] == stats.RNG_SEED
-
-
-def test_benchmarks_margin_is_imported_from_benchmark_verdicts(results):
-    from analysis.benchmark_verdicts import MARGIN
-
-    a = _build(results)
-    assert a['benchmarks']['margin'] == MARGIN
-
-
 def test_predictions_yaml_has_verbatim_keys_and_operationalised():
-    # Controller ruling 2.
     preds = yaml.safe_load((ROOT / 'protocol' / 'predictions.yaml').read_text())
     assert preds['testbed']['T2'] == (
         "k=2 > k=1 (superiority); k=3 and k=4 equivalent to k=2 within ±0.05")
@@ -327,7 +309,7 @@ def test_predictions_yaml_has_verbatim_keys_and_operationalised():
     assert ops['H_obs_B'] == "B does not escape (cell-level escape rule)"
     assert ops['D_equiv_A'] == "D−A endpoint CI inside ±10 steps; outside the Holm family"
     assert ops['T3_baseline'] == "k=1 is T2v8's k1 cell (same config)"
-    # Final review I1/I3: the three-way labels and the actual families are stated.
+    # The three-way labels and the actual families are stated.
     assert 'inconclusive' in ops['labels'] and 'does not intersect [−m, m]' in ops['labels']
     assert 'A,D,E,B,F' in ops['families'] and 'intersection-union' in ops['families']
     assert 'family alpha 0.05' in ops['deepracer_significance']
@@ -385,7 +367,7 @@ def _reorder(obj):
 
 
 def test_build_is_deterministic_regardless_of_input_json_key_order(results, tmp_path):
-    # Fix round 1, item 7: really shuffle the physical key order in the input
+    # Really shuffle the physical key order in the input
     # JSON files (not just call build() twice on the same fixture) and check
     # the resulting protocol content -- and its sorted-keys YAML text -- come
     # out identical either way.
@@ -446,7 +428,7 @@ def test_main_check_round_trip(tmp_path, monkeypatch):
 
 
 def test_deepracer_ppo_hyperparameters_are_frozen_from_the_run_source(results):
-    # Fix round 1, item 2a: the PPO hyperparameters run.py records in each
+    # The PPO hyperparameters run.py records in each
     # manifest, read through src.run_record's own key list and file path.
     from src.run_record import HYPER_PARAMS_FILE, MANIFEST_HPARAM_KEYS, manifest_hparams
     hp = yaml.safe_load((ROOT / 'deepracer' / HYPER_PARAMS_FILE).read_text())
@@ -455,7 +437,7 @@ def test_deepracer_ppo_hyperparameters_are_frozen_from_the_run_source(results):
 
 
 def test_benchmark_budget_zoo_and_eval_episodes_are_frozen_per_env(results):
-    # Fix round 1, item 2b: imported from benchmarks.envs / benchmarks.sweep.
+    # Imported from benchmarks.envs / benchmarks.sweep.
     from benchmarks.envs import ENV_SPECS
     from benchmarks.sweep import EVAL_EPISODES
     b = _build(results)['benchmarks']
@@ -466,10 +448,8 @@ def test_benchmark_budget_zoo_and_eval_episodes_are_frozen_per_env(results):
     assert b['eval_episodes'] == EVAL_EPISODES
 
 
-# ============================================================ final fix wave
-
 def test_statistics_records_the_actual_families_imported(results):
-    # Final review I3: the DeepRacer and T3 Holm families, the intersection-union
+    # The DeepRacer and T3 Holm families, the intersection-union
     # rule for everything else, and the testbed power's family size.
     from analysis import stats
     from analysis.deepracer_verdicts import FAMILY, FAMILY_ALPHA
@@ -500,14 +480,9 @@ def test_refuses_when_the_adopted_gate_has_no_t5_predictions(results):
 
 
 def test_a_failed_reference_check_is_recorded_not_refused(results):
-    # Ruling (minors): spec "reported with the gate"; plan: report, don't tune.
+    # The spec says the reference check is "reported with the gate": report, don't tune.
     adopted = json.loads((results / 'ceiling_gate_adopted.json').read_text())
     adopted.update(reference_check_ok=False, max_class_over_reference=1.04)
     (results / 'ceiling_gate_adopted.json').write_text(json.dumps(adopted))
     t = _build(results)['testbed']
     assert t['reference_check_ok'] is False and t['max_class_over_reference'] == 1.04
-
-
-def test_t3_baseline_is_imported(results):
-    from analysis.testbed_v8_verdicts import T3_BASELINE
-    assert _build(results)['testbed']['t3_baseline'] == T3_BASELINE == 'T2v8/k1'

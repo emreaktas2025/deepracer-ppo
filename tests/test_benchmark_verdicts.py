@@ -20,8 +20,6 @@ def test_capacity_leak_breaks_it():
     assert not env_verdict(recs, np.random.default_rng(0))['prediction_holds']
 
 
-# ================================================ final fix wave (C1, I1)
-
 import pytest  # noqa: E402
 
 from analysis import stats  # noqa: E402

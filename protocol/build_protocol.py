@@ -12,12 +12,10 @@ inputs produce.
 Every threshold this file records is imported from the analysis/testbed
 module that actually applies it during confirmation, never retyped here --
 that is what makes protocol.yaml a faithful record of what the confirmatory
-analysis does, rather than a second, driftable copy of it (Plan 4 Task 8 fix
-round 1).
+analysis does, rather than a second, driftable copy of it.
 
-The real protocol/protocol.yaml is built and committed in Plan 4 Task 10,
-not here -- this module only assembles the dict/text; it never runs against
-results/ as part of this task's own test suite.
+This module only assembles the dict and its YAML text; its tests build
+against a temporary results fixture, never the real results/ tree.
 
     python protocol/build_protocol.py [--check]
 """
@@ -101,7 +99,7 @@ def build(results, repo=REPO) -> dict:
     # The same cross-provenance checks the v8 sweep applies before training
     # (dominance ceiling_rule, learnability ran on the adopted overrides and
     # its dominated sighted ceiling, power computed from that budget and
-    # those overrides) -- imported, never copied (Plan 4 Task 9 ruling 7).
+    # those overrides) -- imported, never copied.
     check_gate_inputs(adopted, learn, power)
     bench = _load(results, 'benchmark_gate.json')
     if set(bench) != set(ENV_SPECS):
@@ -120,8 +118,8 @@ def build(results, repo=REPO) -> dict:
     hparams = yaml.safe_load((repo / 'deepracer' / HYPER_PARAMS_FILE).read_text(encoding='utf-8'))
     seeds = list(range(int(power['n'])))
 
-    # Testbed grid ids and hashes come from testbed/sweep.py's V8_CELL_EXTRAS
-    # (Plan 4 Task 8 controller ruling 1), never a copy hardcoded here. Each
+    # Testbed grid ids and hashes come from testbed/sweep.py's V8_CELL_EXTRAS,
+    # never a copy hardcoded here. Each
     # cell's hash is over the defining TestbedConfig produced by v8_config
     # with the adopted overrides plus that cell's extra -- v8_config is
     # imported directly from testbed.gates, and the grid_v8_* functions
@@ -202,11 +200,11 @@ def build(results, repo=REPO) -> dict:
         ),
         'statistics': dict(
             n_boot=stats.N_BOOT, ci=stats.CI, rng_seed=stats.RNG_SEED,
-            # Three-way clause labels and their combination (final review I1).
+            # Three-way clause labels and their combination.
             superiority=stats.LABEL_RULES['superiority'],
             equivalence=stats.LABEL_RULES['equivalence'],
             prediction=stats.LABEL_RULES['prediction'],
-            # The only Holm families; everything else is intersection-union (I2, I3).
+            # The only Holm families; everything else is intersection-union.
             multiplicity=dict(
                 method=stats.LABEL_RULES['holm_family'],
                 families=dict(

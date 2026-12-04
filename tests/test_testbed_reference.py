@@ -127,6 +127,7 @@ def test_noisy_reference_beats_simple_policies_in_expectation(sigma, spacing):
         )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('inertia', [0.96, 0.75, 0.0])
 @pytest.mark.parametrize('sigma', [0.01, 0.04])
 def test_extending_the_margin_grid_gains_at_most_one_percent(sigma, inertia):

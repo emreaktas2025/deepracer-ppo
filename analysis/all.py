@@ -36,7 +36,7 @@ anything that does not match the pre-registration:
               "input arrived" entry (spec §0.6); without that entry the
               geometry row is "not yet run".
 
-Refusals are per tier (final-review ruling I4): the freeze and protocol
+Refusals are per tier: the freeze and protocol
 checks above refuse everything, but a data refusal refuses only its tier
 (testbed, benchmarks or deepracer). Every tier is analysed, each refused
 tier's verdict file records only {"refused": reason}, summary.md lists the

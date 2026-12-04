@@ -1,5 +1,5 @@
 """
-Nested-observation dominance (spec §0.6, final-review ruling I2).
+Nested-observation dominance (spec §0.6).
 
 The rays are the curvature of the next N cells (observation.py), so a
 rays-64 observation contains the rays-52 one, and the tracks are

@@ -14,7 +14,7 @@ real `sweeps/rev8/ceiling/` directory) is refused rather than silently
 reused or overwritten, since silently trusting it could make the real search
 skip a configuration it never actually evaluated at full budget.
 
-Nested-observation dominance (spec §0.6, final-review ruling I2): the
+Nested-observation dominance (spec §0.6): the
 decision is made on dominated ceilings (gates.dominated_ceilings), re-evaluated
 from the start of the declared order on every run. Raw per-configuration
 records and their cache are unchanged by the rule: a raw record is what the
@@ -230,7 +230,7 @@ def extra_configs(records: list[dict]) -> list[dict]:
     sibling of the adopted configuration (same sigma and spacing, fewer
     rays), in search order, then the adopted configuration (records[-1]).
     With the siblings' extra-class and T5 ceilings computed too, dominance
-    covers every class ceiling, not only the gate ones (round-2 ruling)."""
+    covers every class ceiling, not only the gate ones."""
     adopted = records[-1]['overrides']
 
     def group(ov):

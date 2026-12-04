@@ -96,7 +96,7 @@ def _v2_params(progress=10.0):
 
 
 def test_v2_without_world_name_scores_the_racing_line_as_the_centerline(monkeypatch):
-    # C1: the archived v2 client never set WORLD_NAME, so the 30% racing-line
+    # The archived v2 client never set WORLD_NAME, so the 30% racing-line
     # term fell back to center_r. pace/run_cell.sh unsets it to reproduce that.
     import configs.reward_function as v2
     from src.run_config import select_reward
@@ -111,7 +111,7 @@ def test_v2_without_world_name_scores_the_racing_line_as_the_centerline(monkeypa
 
 
 def test_session_seeds_of_neighbouring_seeds_do_not_collide_under_run_dir():
-    # I4: seed s at update u and seed s+1 at update u-1 used to share a stream
+    # Seed s at update u and seed s+1 at update u-1 used to share a stream
     from src.run_config import session_seed
     assert session_seed(0, 3, True) != session_seed(1, 2, True)
     assert session_seed(0, 3, True) == session_seed(0, 3, True)

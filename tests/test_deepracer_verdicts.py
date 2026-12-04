@@ -117,8 +117,6 @@ def test_comparisons_raises_on_missing_family_cell():
         dv.comparisons(runs, np.random.default_rng(0))
 
 
-# ================================================ final fix wave (I1, I2, I4)
-
 from analysis import stats  # noqa: E402
 
 ESC = lambda t: 34 if t < 300_000 else 100      # noqa: E731

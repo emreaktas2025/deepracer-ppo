@@ -1,5 +1,5 @@
 """
-Tests for `analysis/all.py` (Plan 4 Task 9): the one command that regenerates
+Tests for `analysis/all.py`: the one command that regenerates
 every result from raw run records plus the frozen protocol/protocol.yaml, and
 refuses any run that does not match the pre-registration.
 
@@ -41,7 +41,7 @@ def _no_deviations(tmp_path):
 @pytest.fixture(autouse=True)
 def _fake_git(monkeypatch):
     # Every DeepRacer run's session git_sha is checked with `git merge-base
-    # --is-ancestor prereg-v8 <sha>` (final review I5); answer it with the fake.
+    # --is-ancestor prereg-v8 <sha>`; answer it with the fake.
     monkeypatch.setattr(aa.subprocess, 'run', _git())
 
 
@@ -577,8 +577,6 @@ def test_default_data_roots_are_the_writers_own():
     assert aa.GEOMETRY == ROOT / 'results' / 'geometry_prediction.json'
 
 
-# ============================================================ fix round 1
-
 import subprocess  # noqa: E402
 
 _REAL_RUN = subprocess.run
@@ -688,7 +686,7 @@ def test_main_refuses_a_rebuilt_protocol_that_is_not_the_tagged_one(tmp_path, mo
         aa.main(args)
 
 
-# item 4 (superseded by final review I4): refusals are per tier -- every tier
+# Refusals are per tier -- every tier
 # runs, the refused ones are listed in summary.md, and main exits 1 at the end.
 
 def test_main_runs_every_tier_and_exits_1_when_a_tier_is_refused(tmp_path, monkeypatch):
@@ -854,9 +852,7 @@ def test_run_dirs_next_to_a_non_directory_named_like_a_run_still_load(tmp_path):
     assert set(dv['verdicts']) == {'C', 'gates_pass'}
 
 
-# ============================================================ final fix wave
-
-# I5: a DeepRacer run must have been launched from a descendant of prereg-v8
+# A DeepRacer run must have been launched from a descendant of prereg-v8
 
 @pytest.mark.parametrize('sha', ['unknown', None, ''])
 def test_refuses_a_session_whose_git_sha_is_unknown(sha):
@@ -936,7 +932,7 @@ def test_the_session_field_is_the_one_run_record_writes(tmp_path, monkeypatch):
     assert written['sessions'][0]['git_sha'] == FIXTURE_SHA
 
 
-# I4: a recorded run failure; refusals per tier
+# A recorded run failure; refusals per tier
 
 H_OBS_LENGTHS = dict(C=35, P=60, A=60, D=60, E=35, B=35, F=35)
 
@@ -1040,7 +1036,7 @@ def test_failed_gates_with_only_c_and_p_present_are_not_testable(tmp_path):
         assert rows[f'deepracer {h}'] == 'not testable'
 
 
-# I1: per-clause results in summary.md; inconclusive is a status
+# Per-clause results in summary.md; inconclusive is a status
 
 def test_summary_lists_every_clause_with_its_label(tmp_path):
     protocol = _protocol()

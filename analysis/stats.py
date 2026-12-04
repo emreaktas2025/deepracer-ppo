@@ -5,7 +5,7 @@ Phase 2 testbed verdicts -- see that module's docstring for why they are
 implemented directly rather than via `rliable`/`scipy`) plus the decision
 rules that turn a bootstrap interval into a clause label.
 
-Labels are three-way (registered before the freeze, final-review ruling I1):
+Labels are three-way (registered before the freeze):
 
   superiority   confirmed if the lower bound > 0, refuted if the upper
                 bound <= 0, otherwise inconclusive
@@ -18,7 +18,7 @@ Labels are three-way (registered before the freeze, final-review ruling I1):
 
 Intervals: a single comparison (`superior`, `equivalent`) uses the
 registered 95% two-sided percentile CI. Within a declared Holm family
-(`holm_family`, ruling I2) the Holm step-down on one-sided bootstrap p-values
+(`holm_family`) the Holm step-down on one-sided bootstrap p-values
 IS the decision, and the reported bounds are the step-matched one-sided
 bounds: the member at Holm step i of m reports the alpha/(m-i) and
 1 - alpha/(m-i) quantiles of the same bootstrap draws its p-value came from.

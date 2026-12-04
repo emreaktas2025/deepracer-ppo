@@ -2,7 +2,7 @@
 Revision 8 benchmark verdicts (spec §5, §0.6): returns normalized by the
 magnitude of the full arm's IQM, margin 0.05.
 
-Normalisation divides by |IQM(full)| (final-review ruling C1): Acrobot's
+Normalisation divides by |IQM(full)|: Acrobot's
 returns are negative, and dividing by a negative IQM would flip every
 direction (k=1 would sit "above" full). It refuses when |IQM(full)| is below
 MIN_SCALE, where the normalised values would be meaningless.

@@ -61,8 +61,6 @@ def test_t4_slope_near_one():
     assert r['status'] == 'tested' and r['prediction_holds'] and 0.8 <= r['slope'] <= 1.2
 
 
-# ================================================ final fix wave (I1, I2, I6, minors)
-
 from analysis import stats  # noqa: E402
 
 

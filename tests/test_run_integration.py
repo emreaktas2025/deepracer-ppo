@@ -61,7 +61,7 @@ def test_run_dir_gets_episodes_manifest_and_checkpoint(run_module, tmp_path, mon
     m = json.loads((tmp_path / 'manifest.json').read_text())
     assert m['completed'] is True
     assert m['config']['reward'] == 'v1' and m['config']['seed'] == 3
-    assert m['config']['racing_line_world'] is None      # C1: v2's racing line pinned off
+    assert m['config']['racing_line_world'] is None      # v2's racing line pinned off
     assert (tmp_path / 'checkpoints' / 'ppo_agent_full.pt').exists()
     assert (tmp_path / 'final_model.pt').exists()
 
@@ -120,7 +120,7 @@ def test_sigusr1_on_the_last_update_still_marks_the_manifest_completed(run_modul
 
 
 def test_checkpoints_are_written_atomically(run_module, tmp_path):
-    # I2: torch.save goes to a same-directory temp file, then os.replace
+    # torch.save goes to a same-directory temp file, then os.replace
     import torch
     run_module.run(dict(SMALL), run_dir=str(tmp_path))
     ckpts = tmp_path / 'checkpoints'
@@ -149,7 +149,7 @@ def test_a_failed_checkpoint_save_keeps_the_previous_file(run_module, tmp_path, 
 
 def test_a_session_that_died_before_its_first_checkpoint_does_not_block_retries(
         run_module, tmp_path, monkeypatch):
-    # I3: run_cell.sh omits --resume when there is no full checkpoint, so the
+    # run_cell.sh omits --resume when there is no full checkpoint, so the
     # retry is a fresh run that meets the dead session's episodes.csv.
     real_step = FakeDeepRacer.step
     calls = {'n': 0}
@@ -230,7 +230,7 @@ def test_stop_then_resume_gives_the_same_episode_count_as_one_uninterrupted_run(
 
 
 def test_manifest_hparams_are_exactly_run_records_shared_keys(run_module, tmp_path, monkeypatch):
-    # Plan 4 Task 9 fix round 1: the PPO hyperparameters recorded in the
+    # The PPO hyperparameters recorded in the
     # manifest are the ones named by src.run_record.MANIFEST_HPARAM_KEYS, the
     # single list protocol/build_protocol.py freezes and analysis/all.py checks.
     from src.run_record import HYPER_PARAMS_FILE, MANIFEST_HPARAM_KEYS
