@@ -2,9 +2,11 @@
 The two runs that started the study: the one that got stuck and the one that recovered.
 
 Both are time-trial training on reInvent2019_wide with seed 42. Their logs were extracted to
-plain CSV files in deepracer/sweeps/first-runs/ (see the README there). This script prints
-episode length and lap progress through training for each, and what the comparison can and
-cannot say.
+plain CSV files in deepracer/sweeps/first-runs/: `stuck_run.csv` (old reward, one frame, 300K
+steps) and `recovered_run.csv` (new reward, four frames, logged to 560K of 700K steps). Each
+has the columns tag, step and value, taken from the run's TensorBoard log without rounding or
+filtering. This script prints episode length and lap progress through training for each, and
+what the comparison can and cannot say.
 
     python analysis/phase1_plateau_telemetry.py
 

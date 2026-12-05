@@ -1,13 +1,13 @@
 # The DeepRacer simulator harness
 
-The DeepRacer tier of this study trains against the AWS DeepRacer simulator through a
-gymnasium wrapper, a container definition and a set of launch scripts. That harness is
-third-party and is **not part of this repository**. Everything else is here, including the
-raw records of all 35 DeepRacer runs.
+The DeepRacer runs train against the AWS DeepRacer simulator through a gymnasium wrapper, a
+container definition and a set of launch scripts. That harness is third-party and is not part
+of this repository. Everything else is here, including the raw records of all 35 DeepRacer
+runs.
 
 ## What works without it
 
-- The testbed and benchmark tiers: environments, training, gates and grids.
+- The small racing environment and the benchmarks: environments, training and every sweep.
 - The whole analysis: `python -m analysis.all`, `python -m analysis.figures` and
   `python -m analysis.exploratory_dones` regenerate every table and figure from the committed
   run records, the DeepRacer ones included (`deepracer/sweeps/rev8/deepracer/`).
@@ -16,9 +16,9 @@ raw records of all 35 DeepRacer runs.
 
 ## What needs it
 
-Re-running a DeepRacer cell (`pace/run_cell.sh`, `pace/submit.sh`), the geometry probe
-(`pace/run_geometry_probe.sh`), and the earlier curriculum scripts (`train_time_trial.py`,
-`finetune_race_types.py`, `run_ablation_cell.sh`). Once a harness is in place,
+Re-running a DeepRacer setting (`pace/run_cell.sh`, `pace/submit.sh`), the geometry probe
+(`pace/run_geometry_probe.sh`), and the scripts that trained the first agents
+(`train_time_trial.py`, `finetune_race_types.py`). Once a harness is in place,
 `python deepracer/scripts/check_simulator.py` runs 50 random steps through the whole pipeline
 as a quick check that it is wired up.
 
@@ -31,6 +31,10 @@ A harness placed under `deepracer/` that provides:
 | `packages/deepracer_gym/` | an importable package that registers the gymnasium environment `deepracer-v0` and talks to the simulator over ZMQ |
 | `scripts/start_deepracer.sh`, `stop_deepracer.sh`, `restart_deepracer.sh` | start, stop and restart the simulator container; `start` takes `-C` (CPUs), `-M` (memory) and `-W` (world name) |
 | `deepracer.def` (Apptainer) or `Dockerfile` (Docker) | the image definition built on the public base image `uzairakbar/deepracer:v0` |
+
+Besides the root `requirements.txt`, the harness's client used these packages:
+stable-baselines3 2.8.0, msgpack 1.1.0, msgpack_numpy 0.4.8, enlighten 1.14.1, moviepy 2.1.2,
+scikit-image 0.25.2, seaborn 0.13.2 and standard-imghdr 3.13.0.
 
 The observation the wrapper returns is a 64-beam LIDAR scan plus a stereo pair of 120 × 160
 grayscale camera frames; `deepracer/src/transforms.py` states those shapes itself.

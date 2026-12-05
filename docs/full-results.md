@@ -1,9 +1,17 @@
 # The project in detail
 
-The [README](../README.md) is the short version. This page has the rest: the maths behind the
-bug, all seven DeepRacer settings, the study that puts the bug into CartPole, Acrobot and
-LunarLander, every prediction I wrote down in advance and how it turned out, how the
-experiments were set up, and the agents trained for three tracks and three race types.
+The [README](../README.md) is the short version. This page has the rest, in the order of the
+README's three questions.
+
+| Question | Sections here |
+|---|---|
+| Why did DeepRacer training stall? | [The bug](#the-bug), [All seven DeepRacer settings](#all-seven-deepracer-settings), [The second environment](#the-second-environment), [The reward check](#the-reward-check) |
+| Does the agent need to see its own speed? | [Seeing speed](#seeing-speed), [What I predicted and what happened](#what-i-predicted-and-what-happened) |
+| What does the bug do to PPO in general? | [The bug on standard benchmarks](#the-bug-on-standard-benchmarks) |
+
+After those come the [limits](#limits), [how the experiments were set up](#how-the-experiments-were-set-up),
+[the agent](#the-agent) and [the first agents](#the-first-agents-three-tracks-and-three-race-types),
+trained for three tracks and three race types.
 
 A note on names. The result files call the seven DeepRacer settings "cells" C, A, D, E, B, P and
 F, call the small racing environment the "testbed", and call the bug the "dones" bug. I use
@@ -375,10 +383,50 @@ Linux, on Georgia Tech's PACE cluster, so their leak-0 runs are not digit-for-di
 as runs made on my laptop. Every comparison here is between runs from the same machine type
 and library versions, and the analysis refuses to score a mix.
 
+## Seeing speed
+
+The theory I started with was that the agent stalls because it cannot see how fast it is
+going. Most of the 605 runs test whether seeing speed matters, in three places.
+
+On the benchmarks I removed the velocities from the observation. These are final-window
+returns, as interquartile means over 10 runs:
+
+| What the agent sees | CartPole | Acrobot | LunarLander |
+|---|---|---|---|
+| Everything | 500.0 | −78.1 | 163.5 |
+| Velocities hidden, 1 frame | 46.9 | −348.7 | −51.1 |
+| Velocities hidden, 2 frames | 406.0 | −81.9 | −37.0 |
+| Velocities hidden, 4 frames | 382.7 | −73.8 | −8.8 |
+| Velocities hidden, the same frame 4 times | 45.1 | −333.6 | −39.1 |
+| Velocities hidden, 4 frames in shuffled order | 30.3 | −100.8 | −41.8 |
+| Velocities hidden, 1 frame, network with memory | 385.2 | −79.1 | −50.9 |
+
+In the small racing environment the score is distance covered as a fraction of what a strong
+reference driver covers, as interquartile means over 20 runs:
+
+| What the agent sees | Score |
+|---|---|
+| 1 frame | 0.63 |
+| 2 frames | 0.63 |
+| 3 frames | 0.67 |
+| 4 frames | 0.70 |
+| The same frame 4 times | 0.61 |
+| 4 frames in shuffled order | 0.63 |
+| 1 frame, with speed given as an input | 0.72 |
+| 1 frame, network with memory | 0.74 |
+
+In a version of that environment where the car responds instantly, one frame scores 0.98 and
+four frames 0.99. With some inertia (0.75) they score 0.65 and 0.87, the largest gap of the
+three levels I ran. The figure at the end of the next section shows this.
+
+In DeepRacer the comparison is in the table of seven settings above: 2 frames, 4 frames and
+the same frame 4 times all land within the run-to-run spread of the 1-frame setting, and all
+of those runs had the bug.
+
 ## What I predicted and what happened
 
-The reset study above has its own predictions and they are listed there. This section is
-about the 605 runs.
+The study of the bug on the benchmarks has its own predictions and they are listed in its
+section above. This section is about the 605 runs.
 
 I wrote these down, with the rules for judging them, in
 [`protocol/protocol.yaml`](../protocol/protocol.yaml) and tagged that commit `prereg-v8` before
@@ -497,6 +545,10 @@ version was run in full: 170 runs, which showed no benefit from seeing speed. I 
 because no agent in it crashed, so it could not test a theory about crashing. That is a
 judgement made after seeing a result I did not expect, and the runs are kept in
 [`deepracer/sweeps/void-revision5/`](../deepracer/sweeps/void-revision5/) so it can be checked.
+The crash rate was 0.00 to 0.01 in every setting (`verdict.txt` in that folder). The agents had
+learned to crawl just below the corner's speed limit and run out the clock, which the
+500-step limit allowed. The next version cut the limit to 400 steps and required a trained
+agent that cannot see its speed to crash before any result could count.
 
 Four earlier designs each looked right to me and then failed when I measured them. In the first, an agent with no memory and no speed
 information survived anyway. In the second, the corner came before the car had built up speed.
@@ -507,10 +559,11 @@ not. The record of those attempts is in
 [`results/revision_audit.csv`](../results/revision_audit.csv), and their runs are still in the
 repository.
 
-The planning documents are here too, with a map in [`docs/README.md`](README.md): [the experiment design](specs/2026-09-27-observability-study-rev8-design.md),
-[the plan for the second-environment check](exploratory/2026-10-02-dones-mechanism.md)
-and [its report](exploratory/2026-10-02-dones-mechanism-report.md). The step-by-step build plans are no
-longer in the tree; they are in the history, under `docs/plans/` at the tag `results-v8`.
+The design documents and build plans are not in the tree. Code comments and run records cite
+them by path, for example `docs/specs/2026-09-27-observability-study-rev8-design.md`. They are
+in the history, and `git show 2c95804:<path>` prints any of them. The step-by-step build plans
+are under `docs/plans/` at the tag `results-v8`. What was fixed before the runs is in
+[`protocol/`](../protocol/), which is still here.
 
 ## The reward check
 

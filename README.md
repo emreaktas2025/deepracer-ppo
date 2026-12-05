@@ -1,41 +1,59 @@
 # DeepRacer PPO
 
-A PPO agent that learns to drive in the AWS DeepRacer simulator from two cameras and a LIDAR,
-and 605 training runs to find out what helps it learn and what does not.
+This is my own implementation of PPO and the agents I trained with it in three places: the
+standard benchmarks CartPole, Acrobot and LunarLander, a small racing environment I built,
+and the AWS DeepRacer simulator, where the agent drives from two cameras and a LIDAR. One
+150-line core ([`ppo_core.py`](deepracer/src/ppo_core.py)) is shared by all three trainers.
 
-The biggest thing I found was one line in my own training loop. Fixing that line and changing
-nothing else took the car from 17% of a lap to 96%, in all five runs.
+Early on, the DeepRacer agent stopped improving. Working out why became the second half of
+the project: about 1,400 training runs on three questions. For most of them I wrote down what
+I expected before running anything, and a fair share of what I expected was wrong.
 
-![Lap completed during training, with the bug and with it fixed](docs/figures/bug_vs_fix.png)
+| Question | Short answer |
+|---|---|
+| [Why did DeepRacer training stall?](#why-training-stalled) | One line in my training loop mishandled the end of an episode. Fixing it took the car from 17% of a lap to 96%. The two causes I suspected first explained little |
+| [Does the agent need to see its own speed?](#does-the-agent-need-to-see-its-own-speed) | On the benchmarks, very much. In my racing environment, a little. In DeepRacer I could not measure it |
+| [What does that mistake do to PPO in general?](#what-the-mistake-does-to-ppo-in-general) | It pays the agent the value of a fresh start every time an episode ends. Only one of its two parts does damage, and how much depends on the reward |
 
 ## What is in the project
 
 | Part | What it is |
 |---|---|
-| The agent | My PPO implementation, a network for stereo cameras and LIDAR, and a trainer that restarts the simulator when it fails. Trained for time trials on three tracks, then fine-tuned to avoid obstacles and to race another car |
-| DeepRacer experiments | 35 runs of 700K steps that change one thing at a time: the reward, the number of camera frames, the bug |
-| A small racing environment | A driving task I built that trains in about six minutes, so I could do hundreds of runs. 360 runs |
-| Standard benchmarks | CartPole, Acrobot and LunarLander with their velocities hidden. 210 runs |
-| The bug on standard benchmarks | The same bug put into CartPole, Acrobot and LunarLander at adjustable strength, to find out how much of it does damage and which part of it. 780 more runs, with their own predictions |
-| The record | The raw record of every run, one analysis script per result, and the predictions I wrote down before the runs |
+| The PPO core | Advantage estimation, the clipped loss and the update, in one file that every trainer here imports |
+| The DeepRacer agent | A network for stereo cameras and LIDAR, and a trainer that restarts the simulator when it fails. Trained for time trials on three tracks, then fine-tuned to avoid obstacles and to race another car |
+| A small racing environment | A driving task I built that trains in about six minutes, so I could do hundreds of runs |
+| Benchmarks | CartPole, Acrobot and LunarLander with published settings, with switches to hide their velocities and to put the bug in at any strength |
+| The experiments | 605 runs planned in advance (35 in DeepRacer, 360 in the small environment, 210 on the benchmarks), then 780 more on the bug. The raw record of every run is here, with one analysis script per result and the predictions I wrote down first |
 
-## Where training got stuck
+## Why training stalled
 
 Early in the project the agent stopped improving. Every episode ended in a crash after about
 34 steps, roughly 13% of a lap, and the curve stayed flat for the whole 300K steps of that
 run.
 
-I had two theories about why, the reward and the camera input. Neither explained it. The rest
-of this page is how I found the real cause and how sure I am of it.
+I had two theories, the reward function and the camera input, and I changed both. Then I
+found a bug. To see what each change was worth I tested them one at a time. Every row is five
+training runs of 700K steps on the same track.
 
-## What went wrong
+| What I changed | Lap completed | Runs that got unstuck |
+|---|---|---|
+| Nothing: old reward, one camera frame, bug left in | 17% | 2 of 5 |
+| The reward function | 16% | 2 of 5 |
+| 4 camera frames as input, so the agent can tell how fast it is going | 20% | 3 of 5 |
+| Both the reward and the 4 frames | 47% | 4 of 5 |
+| Only the bug fix | 96% | 5 of 5 |
 
-After every action, PPO asks whether things went better or worse than expected. To answer, it
-looks one step ahead at what the critic thinks the next state is worth. When an episode ends
-there is no next state, so that value has to be zero. The trainer knows when to do this from a
-flag that marks the end of each episode.
+![Lap completed during training, with the bug and with it fixed](docs/figures/bug_vs_fix.png)
 
-My loop cleared that flag by accident:
+"Lap completed" is taken over the last 10% of training and is the average of the middle three
+of the five runs. A run counts as unstuck by a rule I set before these runs. With five runs
+each, the first three rows cannot be told apart. Only the last is clearly different in every
+run.
+
+The bug is in how the loop handles the end of an episode. After every action, PPO asks whether
+things went better or worse than expected, and to answer it looks one step ahead at what the
+critic thinks the next state is worth. When an episode ends there is no next state, so that
+value has to be zero. A flag tells the trainer when. My loop cleared the flag by accident:
 
 ```python
 # simplified from deepracer/src/run.py
@@ -46,108 +64,68 @@ if terminated or truncated:
 ```
 
 With the flag cleared, a crash was not treated as an ending. The step after a crash is the
-first step of the next episode, with the car back on the start line. So every crash was
-credited with whatever a fresh start is worth. Crashing stopped looking costly, and could
-look better than driving on.
+first step of the next episode, with the car back on the start line, so every crash was
+credited with whatever a fresh start is worth. Crashing stopped looking costly.
 
-On a small hand-built example, the score PPO gives the crashing action is −6.00 with the flag
-correct and +1.47 with the bug. A bad action becomes a good-looking one. That is the arithmetic
-on a toy case. I did not record the critic's values during the DeepRacer runs, so I have not
-measured how often this happened there.
+The bug slows learning down and makes it unreliable. It does not stop it: of the 30 runs with
+the bug, 17 got past 50 steps per episode at some point. The row with both of my first
+changes, at 47%, is what I had originally called the fix, which is why I believed the reward
+story for so long.
 
-The fix is the `--fix-dones` option, which leaves the flag alone. The equations are in
-[the detailed write-up](docs/full-results.md#the-bug).
-
-## Why I think that was the main cause
-
-By the time I found the bug I had already changed the reward, the number of camera frames and
-some training settings, so I tested each change on its own. Every row is five training runs of
-700K steps on the same track.
-
-| What I changed | Lap completed | Runs that got unstuck |
-|---|---|---|
-| Nothing: old reward, one frame, bug left in | 17% | 2 of 5 |
-| The reward function | 16% | 2 of 5 |
-| 4 camera frames as input, not 1, so the agent can tell how fast it is going | 20% | 3 of 5 |
-| Both the reward and the 4 frames | 47% | 4 of 5 |
-| Only the bug fix | 96% | 5 of 5 |
-
-"Lap completed" is taken over the last 10% of training and is the average of the middle three
-of the five runs, so one unusual run does not move it. A run counts as unstuck by a rule I set
-before these runs: two 30K-step windows in a row averaging more than 50 steps per episode, or
-a rise of more than 15 steps from the first window to the last. Runs that stay flat sit at
-about 31 steps.
-
-The first row is not an exact repeat of my first run. That run used a slightly higher learning
-rate and stopped at 300K steps. All five rows use the later settings and run for 700K.
-
-With five runs each, the first three rows cannot be told apart. The fourth is higher in four
-of its five runs. Only the last is clearly different in every run.
-
-### Theory 1: the reward function
-
-My first explanation was that the old reward "silently rewards crashing". It does not. A
-[short script](analysis/phase0_reward_analysis.py) scores nine driving styles under the old
-reward. The best-scoring style is a clean lap, and crashing early scores worst. Crashing
-mid-lap is second worst on total reward, though with the discount I trained with it comes
-third of nine, because that discount barely sees past 100 steps. In the simulator, swapping
-the reward on its own made no measurable difference: 16% against 17%.
-
-### Theory 2: the agent cannot see its own speed
-
-The agent chooses a speed, but from a single frame it cannot tell how fast it is already
-going. I was confident in this one and built most of the experiments around it.
-
-There is something to it: in the small environment further down, being able to see speed does
-help a little. But in DeepRacer, four frames gave 20% against 17%, a gap well inside the
-run-to-run spread. A control that feeds it the same frame four times, which adds input but no
-speed information, did no worse (25%). So I have no evidence that the extra frames helped for
-the reason I thought.
-
-### The bug
-
-Fixing it alone gives 96%, and all five runs got unstuck. They all passed 50 steps per episode
-within the first 90K steps of training. The earliest any run with the bug got there was
-between 210K and 240K.
-
-The bug slows learning down and makes it unreliable. It does not stop it. Of the 30 runs with
-the bug, 17 passed 50 steps at some point, one as late as 600K, and 25 were still improving
-when training ended. A 700K budget cannot tell "much slower" from "never".
-
-The row with both changes, at 47%, is what I had originally called the fix. It does help:
-four of its five runs got unstuck, and the fifth stayed at 16%. That is why I believed the
-reward story for so long. It gets half as far as the one-line fix, and it still has the bug.
-
-## Checking it somewhere else
-
-To make sure this was not something odd about DeepRacer, I wrote a small racing environment
-that trains in about six minutes and put the bug into it on purpose. That is 40 runs, 10 per
-setting. The 20 with the correct trainer repeat earlier runs exactly, so 20 were new. The
-score is distance covered, as a fraction of what a strong reference driver covers.
+To check this was not something odd about DeepRacer, I put the bug into my small racing
+environment on purpose, 10 runs per setting. The score is distance covered, as a fraction of
+what a strong reference driver covers.
 
 | | Correct trainer | With the bug |
 |---|---|---|
-| Agent cannot see its speed | 0.63 | 0.33 |
-| Agent can work out its speed from 4 frames | 0.71 | 0.35 |
+| Agent sees one frame | 0.63 | 0.33 |
+| Agent sees four frames | 0.71 | 0.35 |
 
-The bug cuts the score roughly in half either way: it costs 0.30 with one frame (95% interval
-0.27 to 0.33) and 0.36 with four (0.32 to 0.39). Being able to see speed adds 0.08 (0.04 to
-0.12) when the trainer is correct.
+## Does the agent need to see its own speed?
 
-This environment is not a copy of DeepRacer. A crash in it scores zero, with no penalty, and
-its correct trainer handles episodes that run out of time differently from my DeepRacer fix.
+The agent chooses a speed, but from a single camera frame it cannot tell how fast it is
+already going. This was the theory I was most confident in, and most of the 605 planned runs
+test it. The usual remedy is to give the agent the last few frames.
 
-## The same bug on standard benchmarks
+On the benchmarks I removed the velocities from what the agent sees. Each number is the score
+over the last 10% of training, 10 runs per setting.
 
-Both checks so far were in environments I built or tuned myself. So I put the bug into
-CartPole, Acrobot and LunarLander, with nothing hidden and with published settings. I also
-made it adjustable, as a dial from 0 (the correct trainer) to 1 (the bug), and worked out on
-paper what PPO is optimising at each setting. Then I wrote down 25 predictions, tagged them,
-and made 600 runs, 20 for each setting.
+| What the agent sees | CartPole | Acrobot | LunarLander |
+|---|---|---|---|
+| Everything | 500.0 | −78.1 | 163.5 |
+| Velocities hidden, one frame | 46.9 | −348.7 | −51.1 |
+| Velocities hidden, four frames | 382.7 | −73.8 | −8.8 |
+| Velocities hidden, the same frame four times | 45.1 | −333.6 | −39.1 |
+
+Hiding the velocities breaks all three. Four frames bring back everything on Acrobot, most
+of it on CartPole and little on LunarLander. The same frame four times brings back nothing,
+so the gain comes from what the frames say about speed and not from a bigger input.
+
+In my racing environment the effect is real but small. With one frame the agent scores 0.63.
+Four frames give 0.70, speed given directly as an input gives 0.72, and a network with memory
+gives 0.74. In a version of the environment where the car responds instantly, so that speed
+tells the agent nothing, four frames add nothing (0.98 against 0.99).
+
+In DeepRacer I could not measure it. Four frames gave 20% of a lap against 17%, well inside
+the run-to-run spread, and feeding the same frame four times did no worse (25%). All of those
+runs had the bug, and I never ran the bug fix together with four frames.
+
+Three of my predictions here were wrong. I predicted two frames would be enough, and the gain
+came gradually up to four. I predicted stacked frames would get back to within 5% of full
+performance, and they did not on CartPole or LunarLander. And I predicted that agents which
+cannot see speed crash at the first hard corner, so that moving the corner moves the crashes
+by the same distance. They moved about half as far.
+
+## What the mistake does to PPO in general
+
+The DeepRacer result is one setting with five runs. To understand the bug itself I put it into
+CartPole, Acrobot and LunarLander, with nothing hidden, and made it adjustable: a dial from 0
+(the correct trainer) to 1 (the bug). I worked out on paper what PPO is optimising at each
+setting, wrote down 25 predictions, tagged them, and then made 600 runs, 20 for each setting.
 
 The bug hands the last step of an episode two things from the next episode. One is the value
 of a fresh start. The other is the next episode's advantages, which the advantage calculation
-carries back across the reset. The main result is that only the first one does damage:
+carries back across the reset. Only the first does damage:
 
 | | CartPole | Acrobot | LunarLander |
 |---|---|---|---|
@@ -156,20 +134,21 @@ carries back across the reset. The main result is that only the first one does d
 | Only the value of a fresh start | 16 | −82.6 | 50.3 |
 | Only the carried-back advantages | 500 | −78.4 | 219.9 |
 
-Higher is better in every column. CartPole is steps balanced out of 500, and the other two
-are returns. Each number is over the last 10% of training, averaged over the middle 10 of 20
-runs. In this table the bug is applied only where an episode really ends, because that is
-where its two parts can be separated. Applied when an episode runs out of time as well, as in
-my loop, it scores 13, −83.4 and 68.0.
+CartPole is steps balanced out of 500, and the other two are returns. Each number is over the
+last 10% of training, averaged over the middle 10 of 20 runs. These are new runs on other
+seeds, which is why LunarLander's correct-trainer score differs from the table above; it
+varies a lot from run to run. In this table the bug is applied only where an episode really
+ends, because that is where its two parts can be separated. Applied when an episode runs out
+of time as well, as in my loop, it scores 13, −83.4 and 68.0.
 
 On CartPole the bug is worse than doing nothing: an agent that picks actions at random lasts
 about 22 steps.
 
-How much of the bug it takes depends on the task. CartPole pays 1 for every step, and for a
+How much of the bug it takes depends on the reward. CartPole pays 1 for every step. For a
 reward like that the maths says the best policy stays the best at any setting below 1, and
-at 1 every policy is worth exactly the same. That is what happened. At 0.99 it still learned
+at 1 every policy is worth exactly the same. That is what happened: at 0.99 it still learned
 in 18 of 20 runs, and at 1 in none. LunarLander has no such edge and gets worse all the way
-up:
+up.
 
 | Dial | 0 | 0.5 | 0.9 | 0.99 | 1 |
 |---|---|---|---|---|---|
@@ -178,57 +157,39 @@ up:
 
 Of the 25 predictions, 23 held. The two that failed were both about LunarLander at the
 in-between settings. I predicted episodes there would get shorter. At 0.9 they did not
-change, and at 0.5 they got longer. The maths, the pilot, all 25 predictions and the limits
-are in [the detailed write-up](docs/full-results.md#the-bug-on-standard-benchmarks).
+change, and at 0.5 they got longer.
 
-## What this does not show
+## How sure I am
 
-Five runs per setting is not many. Before the runs I guessed how much they would vary from
-one to the next, and the real spread came out about three times my widest guess. So the
-experiments could detect less than I planned for.
+I wrote my predictions and pass/fail rules down before the runs they apply to, and tagged
+those commits so I could not adjust them afterwards (`prereg-v8` for the 605 runs,
+`prereg-resets-v1` for the 600 on the bug). The tags are my own and sit in this repository.
 
-I wrote my predictions and pass/fail rules down before any of the runs reported here, and
-tagged that commit so I could not adjust them afterwards. The design did not arrive in one go.
-It went through eight versions, and four of those came after I had seen results from an
-earlier one. One earlier version was a full set of 170 runs that showed no benefit from seeing
-speed. I threw it out because no agent in it ever crashed, which made it a poor test. Those
-runs are still in the repository, marked void.
+The DeepRacer table is an observation, not a confirmed test. One of my rules was that the
+original trainer had to stay stuck in at least 4 of 5 runs for the comparisons to count, and
+only 2 did. I think the gap is too large and too consistent to be noise, and the small
+environment and the benchmarks back it up, but that is its status. The small-environment
+check of the bug was also planned after I had seen the DeepRacer result.
 
-One rule was that the original trainer had
-to stay stuck in at least 4 of 5 runs for the DeepRacer comparisons to count as formal tests.
-Only 2 did. Two others crept out late on their own, and you can see them in the figure. So by
-my own rule the DeepRacer table is an observation, not a confirmed test. I think the gap is
-too large and too consistent to be noise, and the second environment backs it up, but that is
-its status. The second-environment check was also planned after I had seen the DeepRacer
-result.
+Five runs per DeepRacer setting is not many, and the runs varied about three times as much
+as my widest guess beforehand.
 
-I never ran the bug fix together with four frames or with the new reward, so I cannot say how
-much either adds on top of it.
+The design of the 605 runs did not arrive in one go. It went through eight versions, and four
+of those came after I had seen results from an earlier one. One earlier version was a full set
+of 170 runs that I threw out because no agent in it ever crashed, which made it a poor test.
+Those runs are still in the repository, marked void.
 
-The benchmark study shows what the bug does to CartPole, Acrobot and LunarLander. It does not
-show how much of the DeepRacer stall the bug explains. DeepRacer has only been run with the
-bug fully on or fully off, never with one of its two parts alone.
+The benchmark runs show what the bug does to CartPole, Acrobot and LunarLander. They do not
+show how much of the DeepRacer stall the bug explains, and DeepRacer has only been run with
+the bug fully on or fully off.
 
-The 34 steps and 13% at the top come from my first run. Its log is in
-[`deepracer/sweeps/first-runs/`](deepracer/sweeps/first-runs/). It is one run and is not part
-of the 605. The runs among the 605 that stayed flat sit at about 31 steps and 11% of a lap.
+The 34 steps and 13% above come from my first run, which is one run and is not part of the
+605. Its log is in [`deepracer/sweeps/first-runs/`](deepracer/sweeps/first-runs/).
 
-Several of my other predictions were wrong as well. They are all listed, with how each turned
-out, in [the detailed write-up](docs/full-results.md#what-i-predicted-and-what-happened).
-
-## What else is in here
-
-The 605 training runs are in three groups: 360 in the small racing environment, 210 on
-CartPole, Acrobot and LunarLander with their velocities hidden, and the 35 DeepRacer runs
-above. Three of the small-environment settings repeat another setting and reproduce it
-exactly, so 545 of the 605 are distinct. All of them share the same PPO core.
-[The detailed write-up](docs/full-results.md) covers all seven DeepRacer settings, the other
-two groups, how the experiments were set up, and the agents for the three race types.
-[`results/summary.md`](results/summary.md) has every number.
-
-The benchmark study of the bug is not part of the 605. It came later and has its own
-predictions and its own tag: 180 runs in a pilot and 600 in the main set. Its numbers are in
-[`results/resets/main.md`](results/resets/main.md).
+[The detailed write-up](docs/full-results.md) has the equations behind the bug, all seven
+DeepRacer settings, every prediction with how it turned out, and the limits of each result.
+The numbers are in [`results/summary.md`](results/summary.md) for the 605 runs and
+[`results/resets/main.md`](results/resets/main.md) for the 600.
 
 ## The agent
 
@@ -307,7 +268,7 @@ analysis/               one script per result
 protocol/               the predictions and rules, frozen before the runs
 results/                generated tables and figures
 tests/                  one file per module
-docs/                   the detailed write-up and design notes (map in docs/README.md)
+docs/                   the detailed write-up and a note on the simulator
 ```
 
 ## Notes

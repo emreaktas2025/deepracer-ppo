@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this code or these run records, please cite the repository."
 type: software
-title: "DeepRacer PPO: a PPO racing agent and 605 training runs on what helps it learn"
+title: "DeepRacer PPO: a PPO implementation, a racing agent and the experiments behind them"
 authors:
   - family-names: Aktas
     given-names: Emre
