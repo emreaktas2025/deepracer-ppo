@@ -16,6 +16,7 @@ nothing else took the car from 17% of a lap to 96%, in all five runs.
 | DeepRacer experiments | 35 runs of 700K steps that change one thing at a time: the reward, the number of camera frames, the bug |
 | A small racing environment | A driving task I built that trains in about six minutes, so I could do hundreds of runs. 360 runs |
 | Standard benchmarks | CartPole, Acrobot and LunarLander with their velocities hidden. 210 runs |
+| The bug on standard benchmarks | The same bug put into CartPole, Acrobot and LunarLander at adjustable strength, to find out how much of it does damage and which part of it. 780 more runs, with their own predictions |
 | The record | The raw record of every run, one analysis script per result, and the predictions I wrote down before the runs |
 
 ## Where training got stuck
@@ -136,6 +137,50 @@ The bug cuts the score roughly in half either way: it costs 0.30 with one frame 
 This environment is not a copy of DeepRacer. A crash in it scores zero, with no penalty, and
 its correct trainer handles episodes that run out of time differently from my DeepRacer fix.
 
+## The same bug on standard benchmarks
+
+Both checks so far were in environments I built or tuned myself. So I put the bug into
+CartPole, Acrobot and LunarLander, with nothing hidden and with published settings. I also
+made it adjustable, as a dial from 0 (the correct trainer) to 1 (the bug), and worked out on
+paper what PPO is optimising at each setting. Then I wrote down 25 predictions, tagged them,
+and made 600 runs, 20 for each setting.
+
+The bug hands the last step of an episode two things from the next episode. One is the value
+of a fresh start. The other is the next episode's advantages, which the advantage calculation
+carries back across the reset. The main result is that only the first one does damage:
+
+| | CartPole | Acrobot | LunarLander |
+|---|---|---|---|
+| Correct trainer | 500 | −78.0 | 219.9 |
+| With the bug | 13 | −83.0 | 47.7 |
+| Only the value of a fresh start | 16 | −82.6 | 50.3 |
+| Only the carried-back advantages | 500 | −78.4 | 219.9 |
+
+Higher is better in every column. CartPole is steps balanced out of 500, and the other two
+are returns. Each number is over the last 10% of training, averaged over the middle 10 of 20
+runs. In this table the bug is applied only where an episode really ends, because that is
+where its two parts can be separated. Applied when an episode runs out of time as well, as in
+my loop, it scores 13, −83.4 and 68.0.
+
+On CartPole the bug is worse than doing nothing: an agent that picks actions at random lasts
+about 22 steps.
+
+How much of the bug it takes depends on the task. CartPole pays 1 for every step, and for a
+reward like that the maths says the best policy stays the best at any setting below 1, and
+at 1 every policy is worth exactly the same. That is what happened. At 0.99 it still learned
+in 18 of 20 runs, and at 1 in none. LunarLander has no such edge and gets worse all the way
+up:
+
+| Dial | 0 | 0.5 | 0.9 | 0.99 | 1 |
+|---|---|---|---|---|---|
+| CartPole | 500 | 500 | 500 | 291 | 13 |
+| LunarLander | 219.9 | 149.6 | 124.7 | 79.5 | 68.0 |
+
+Of the 25 predictions, 23 held. The two that failed were both about LunarLander at the
+in-between settings. I predicted episodes there would get shorter. At 0.9 they did not
+change, and at 0.5 they got longer. The maths, the pilot, all 25 predictions and the limits
+are in [the detailed write-up](docs/full-results.md#the-bug-on-standard-benchmarks).
+
 ## What this does not show
 
 Five runs per setting is not many. Before the runs I guessed how much they would vary from
@@ -160,8 +205,9 @@ result.
 I never ran the bug fix together with four frames or with the new reward, so I cannot say how
 much either adds on top of it.
 
-The bug has only been put into two places: DeepRacer and my small environment. The CartPole,
-Acrobot and LunarLander runs never had it, so they say nothing about the bug.
+The benchmark study shows what the bug does to CartPole, Acrobot and LunarLander. It does not
+show how much of the DeepRacer stall the bug explains. DeepRacer has only been run with the
+bug fully on or fully off, never with one of its two parts alone.
 
 The 34 steps and 13% at the top come from my first run. Its log is in
 [`deepracer/sweeps/first-runs/`](deepracer/sweeps/first-runs/). It is one run and is not part
@@ -179,6 +225,10 @@ exactly, so 545 of the 605 are distinct. All of them share the same PPO core.
 [The detailed write-up](docs/full-results.md) covers all seven DeepRacer settings, the other
 two groups, how the experiments were set up, and the agents for the three race types.
 [`results/summary.md`](results/summary.md) has every number.
+
+The benchmark study of the bug is not part of the 605. It came later and has its own
+predictions and its own tag: 180 runs in a pilot and 600 in the main set. Its numbers are in
+[`results/resets/main.md`](results/resets/main.md).
 
 ## The agent
 
@@ -215,13 +265,15 @@ Box2D, which LunarLander uses, builds from source and needs the SWIG tool first
 empty environment, ran the tests, and re-ran two of the saved CartPole runs. Both came out
 identical to the saved records. That was on the same machine that made the runs. On a
 different kind of processor the numbers are not bit-for-bit the same: the tests also run on
-GitHub's Linux machines, and the one check that compares training output exactly is skipped
+GitHub's Linux machines, and the two checks that compare training output exactly are skipped
 there because it differs in the last digits.
 
 ```bash
-python -m pytest -m "not slow" tests           # 628 tests, 2 to 3 minutes
+python -m pytest -m "not slow" tests           # 775 tests, about 3 minutes
 python analysis/phase0_reward_analysis.py      # the reward check, under a second
-python -m analysis.all                         # rebuilds every table in results/
+python -m analysis.all                         # rebuilds every table for the 605 runs
+python -m analysis.reset_main                  # scores the 25 predictions of the benchmark study
+python -m analysis.reset_followup              # the look at those runs afterwards (exploratory)
 python -m analysis.figures                     # the figures
 python -m analysis.readme_figure               # the figure at the top of this page
 ```
@@ -232,6 +284,8 @@ To train again instead of re-analysing:
 python deepracer/testbed/sweep.py --experiment T2v8    # also T3v8, T4v8, T5v8
 python deepracer/benchmarks/sweep.py
 python -m analysis.exploratory_dones e3-run --workers 8
+python deepracer/resets/sweep.py --workers 8           # the benchmark study's pilot
+python deepracer/resets/main_sweep.py --workers 8      # its 600 main runs, about 15 CPU-hours
 ```
 
 A run whose record is already committed is skipped, so move the record aside to train it
@@ -247,6 +301,7 @@ provide. The job scripts I used are in [`pace/`](pace/).
 deepracer/src/          PPO, the DeepRacer trainer, the network, frame stacking
 deepracer/testbed/      the small racing environment
 deepracer/benchmarks/   CartPole, Acrobot and LunarLander with velocities hidden
+deepracer/resets/       the bug as a dial on those three, and the tasks built for it
 deepracer/sweeps/       the raw record of every run
 analysis/               one script per result
 protocol/               the predictions and rules, frozen before the runs
@@ -257,7 +312,8 @@ docs/                   the detailed write-up and design notes (map in docs/READ
 
 ## Notes
 
-The DeepRacer runs used Georgia Tech's PACE cluster. Everything else ran on an Apple M2 Pro.
+The DeepRacer runs and the 600 main runs of the benchmark study used Georgia Tech's PACE
+cluster. Everything else ran on an Apple M2 Pro.
 
 The simulator harness is third-party and is not in this repository. Two pieces of my code
 started from the starter code that comes with it: the convolution block and the outline of the

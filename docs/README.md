@@ -11,5 +11,7 @@ Start with [`full-results.md`](full-results.md). Everything else is the record b
 | [`findings/`](findings/) | A write-up of why an early version of the small environment did not work |
 | [`figures/`](figures/) | The figure used in the main README |
 
-The predictions and decision rules that were fixed before the runs are not here. They are in
-[`../protocol/`](../protocol/), frozen at the tag `prereg-v8`.
+The predictions and decision rules that were fixed before the runs are not here. For the 605
+runs they are in [`../protocol/`](../protocol/), frozen at the tag `prereg-v8`. For the study
+of the bug on CartPole, Acrobot and LunarLander they are at the top of
+[`../analysis/reset_main.py`](../analysis/reset_main.py), frozen at the tag `prereg-resets-v1`.

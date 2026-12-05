@@ -1,8 +1,9 @@
 # The project in detail
 
 The [README](../README.md) is the short version. This page has the rest: the maths behind the
-bug, all seven DeepRacer settings, every prediction I wrote down in advance and how it turned
-out, how the experiments were set up, and the agents trained for three tracks and three race types.
+bug, all seven DeepRacer settings, the study that puts the bug into CartPole, Acrobot and
+LunarLander, every prediction I wrote down in advance and how it turned out, how the
+experiments were set up, and the agents trained for three tracks and three race types.
 
 A note on names. The result files call the seven DeepRacer settings "cells" C, A, D, E, B, P and
 F, call the small racing environment the "testbed", and call the bug the "dones" bug. I use
@@ -145,7 +146,239 @@ Two things differ from DeepRacer. A crash here scores zero, where the test case 
 penalty. And the correct trainer here carries value past an episode that runs out of time,
 where my DeepRacer fix treats running out of time as an ending.
 
+## The bug on standard benchmarks
+
+Both checks above compare the bug with no bug, in environments I built or tuned myself. That
+left three questions. What does the bug make PPO optimise? How much of it does it take to do
+damage? And the bug gives the last step of an episode two things from the next one, so which
+of the two does the damage?
+
+To answer them I turned the bug into a dial and ran it on CartPole, Acrobot and LunarLander,
+with full observations and the published hyperparameters. This is a separate study from the
+605 runs. It has 780 runs of its own, 180 in a pilot and 600 in the main set, and the main
+set's predictions are frozen at their own tag, `prereg-resets-v1`.
+
+### The dial
+
+The flag GAE sees after an episode ends is `1 − leak`. Leak 0 is the correct trainer and leak 1
+is the bug. In between, the end of an episode gets that share of what the bug would give it.
+At leak 0 the code is the trainer the 605 runs used: a test trains a registered run again
+through the new code path and gets the same record
+([`tests/test_bench_reset_leak.py`](../tests/test_bench_reset_leak.py)).
+
+The bug treated every ending alike, so the dial does too by default. An episode that runs out
+of time then gets `1 − leak` of the value of the state it was cut off in and `leak` of the
+value of a fresh start. A second setting leaks only at real endings and leaves time-outs
+correct.
+
+### What the trainer optimises with the leak
+
+GAE with a leaked flag is ordinary GAE on a different problem. In that problem the end of an
+episode is a move to a start state, discounted by `gamma × leak` where the correct trainer
+discounts it by zero. [`analysis/reset_theory.py`](../analysis/reset_theory.py) works that
+problem out exactly for small problems with a table of states, and
+[`tests/test_reset_theory.py`](../tests/test_reset_theory.py) checks that the project's own
+GAE code agrees with it. Four things follow.
+
+1. Every ending pays a bonus, the value of a fresh start scaled by the leak:
+
+   ```
+   V_leak(s) = V_episodic(s) + leak * E[gamma^T | s] * V_leak(start)
+   ```
+
+   `T` is the number of steps until the episode ends. Where a fresh start is worth something
+   positive, ending sooner pays. Where it is negative, ending later pays.
+2. If every step pays the same reward `r`, as in CartPole, then at leak 1 every policy is worth
+   exactly `r / (1 − gamma)`. Balancing longer earns nothing. At any leak below 1 the best
+   policy is unchanged and only its lead shrinks.
+3. Where ending now pays more than carrying on, the best policy flips at a leak that can be
+   worked out in advance.
+4. The two things the last step gets are separate. One is `leak × gamma × V(start)`, added to
+   its error term. I call it the value part. The other is `leak × gamma × lambda` times the
+   next episode's advantage, carried back by GAE. I call it the trace part. Points 1 to 3
+   follow from the value part alone. The trace part averages to zero when the critic is right,
+   so it adds noise and no bias. In the six-step test case near the top of this page, these
+   are the 4.95 and the 2.52.
+
+These are statements about which policy is best and what the critic is trained towards. They
+do not prove what PPO ends up doing, which is why the runs were needed.
+
+### The pilot
+
+The pilot was 180 runs with 10 seeds per setting, and it is exploratory. I committed its
+predictions before making its runs, but it is not tied to a tag.
+
+Its first half tested point 3 on a two-action task I wrote for it. "Sprinting" pays 10 and
+ends the episode. "Cruising" pays 1 a step for up to 200 steps. The theory puts the switch at
+leak 0.816. Trained agents cruised at leak 0.78 and below and sprinted at 0.86 and above, in
+all 10 seeds at each of seven leaks. With a sprint reward of 1, where point 2 applies, they
+cruised at every leak below 1 in all 10 seeds, and at leak 1 they split 6 to 4.
+
+Its second half ran the three benchmarks with the correct trainer and with the bug:
+
+| | Correct trainer | With the bug |
+|---|---|---|
+| CartPole | 500.0 | 12.5 |
+| Acrobot | −78.1 | −82.3 |
+| LunarLander | 163.5 | 67.5 |
+
+Of the pilot's 16 predictions, 15 passed. The one that failed was about LunarLander: I
+predicted that early in training, when a fresh start is worth a large negative amount, the bug
+would make more episodes run to the time limit. It did not (a difference of −0.02 in the share
+of such episodes, interval −0.06 to 0.00). The table is
+[`results/exploratory/resets/pilot.md`](../results/exploratory/resets/pilot.md).
+
+### The main runs
+
+The main set is 600 runs: 30 settings with 20 seeds each. The seeds are 10 to 29, which no
+earlier run had used, so no run here was seen before its prediction was written. The
+predictions and pass rules are the top of
+[`analysis/reset_main.py`](../analysis/reset_main.py). That file and twelve others, the
+trainer among them, were tagged before any run, and the sweep refuses to train if any of
+them differs from the tag.
+
+There are 25 predictions. Fifteen count seeds and need 16 of 20. Ten compare two settings and
+are tested together with Holm's correction at 5%. All 15 of the first kind passed and 8 of the
+10 comparisons did. Everything is in [`results/resets/main.md`](../results/resets/main.md).
+Scores below are interquartile means over the 20 seeds, taken over the last 10% of training.
+Where I give an interval for one of the ten comparisons, it is the wider one that Holm's
+correction assigns to it.
+
+**How much leak does it take?**
+
+| Leak | CartPole (steps balanced, of 500) | Acrobot (return) | LunarLander (return) |
+|---|---|---|---|
+| 0, the correct trainer | 500 | −78.0 | 219.9 |
+| 0.5 | 500 | −78.1 | 149.6 |
+| 0.9 | 500 | −80.2 | 124.7 |
+| 0.99 | 291 | −82.5 | 79.5 |
+| 1, the bug | 13 | −83.4 | 68.0 |
+
+CartPole is the constant-reward case, and it does what point 2 says. It learns at every leak
+below 1, in 20, 20, 20 and 18 of 20 seeds, and in none at leak 1. At leak 0.99 the lead of the
+best policy over the worst is down to 4% of the value, and the agent gets less far in the
+same number of steps: 291 where the lower leaks reach 500. Acrobot and LunarLander have no
+such edge. They get worse as the leak goes up.
+
+Acrobot loses 5.4 points at leak 1 (interval 4.2 to 6.4). That is small. Every step costs 1
+until the goal, so even at leak 1 reaching the goal a step sooner saves that step's cost, and
+a weak signal is left. LunarLander loses 152 (95 to 191).
+
+**Which part does the damage?**
+
+These four settings are all at leak 1 with time-outs left correct, because the two parts can
+only be separated at a real ending.
+
+| | CartPole | Acrobot | LunarLander |
+|---|---|---|---|
+| Correct trainer | 500 | −78.0 | 219.9 |
+| Both parts | 13 | −83.0 | 47.7 |
+| Value part alone | 16 | −82.6 | 50.3 |
+| Trace part alone | 500 | −78.4 | 219.9 |
+
+The value part alone does what the whole bug does. The trace part alone ends where the correct
+trainer ends, on all three. I had predicted both halves for CartPole and for LunarLander's
+episode lengths, and marked the trace half as the riskier one, because point 4 needs the
+critic to be right and early in training it is not. Both passed in all 20 CartPole seeds.
+
+The trace-only runs are not the correct trainer's runs over again. In no seed, on any of the
+three, did the two produce the same episodes. They are different computations that end in the
+same place.
+
+**Why CartPole ends up worse than random**
+
+At leak 1 a CartPole agent balances for about 13 steps. One that picks actions at random
+lasts about 22. Point 2 does not explain that. It says there is nothing to learn, not that
+the agent should get worse.
+
+The pilot suggested a reason. The critic starts at 0 and has to climb to `1 / (1 − gamma)`,
+which is 50. During the climb it rated the last state before a fall above a fresh start, where
+the true difference at leak 1 is zero. Heading for a fall then looks like progress. I turned
+that into two predictions for new seeds, and both passed. In the first 5% of training the
+critic rated the state before a fall above a fresh start in 19 of 20 seeds, and the policy
+lost entropy faster than with the correct trainer (0.49 against 0.60, where two equally likely
+actions give 0.69). Two passed predictions make the explanation more believable. They do not
+show that it is the cause.
+
+**Does a penalty for falling undo it on CartPole?**
+
+With a penalty, the reward is no longer the same on every step, so by point 2 falling less
+should be better again at leak 1.
+
+| Reward | Correct trainer | With the bug |
+|---|---|---|
+| 1 a step (CartPole itself) | 500 | 13 |
+| 1 a step, 1 less on the step where the pole falls | 500 | 439 |
+| 1 a step, 10 less on the step where the pole falls | 500 | 500 |
+| 0 a step, −1 on the step where the pole falls | 459 | 473 |
+
+All 60 runs with the bug and a penalty learned. With the small penalty, 9 of the 20 seeds
+ended well short of 500, between 150 and 470. The theory also says the second and fourth rows are the
+same problem at leak 1. I did not predict that they would train alike, and they did not come
+out identical: 439 against 473.
+
+**What did not hold**
+
+Two of the ten comparisons failed, and they are the two where the theory had the least to
+stand on. Once a LunarLander agent is competent, a fresh start is worth a large positive
+amount, so by point 1 the leak pays for ending an episode. I predicted that late episodes
+would be shorter at every leak above 0. They were at leak 0.99 and leak 1. At leak 0.9 they
+were not measurably different, and at leak 0.5 they were longer:
+
+| Leak | Late episodes that ran to the time limit | Late episode length | Return over the last 10% of training | Return of the final policy, run greedily |
+|---|---|---|---|---|
+| 0 | 0.65 | 781 | 219.9 | 258.7 |
+| 0.5 | 0.90 | 923 | 149.6 | 257.7 |
+| 0.9 | 0.69 | 748 | 124.7 | 254.7 |
+| 0.99 | 0.41 | 503 | 79.5 | 245.6 |
+| 1 | 0.34 | 442 | 68.0 | 225.8 |
+| 1, real endings only | 0.03 | 195 | 47.7 | 72.6 |
+
+"Late" is the last 30% of training. This table and what I say about it are exploratory. I
+made it after the predictions were scored, with
+[`analysis/reset_followup.py`](../analysis/reset_followup.py), and its intervals are in
+[`results/exploratory/resets/main_followup.md`](../results/exploratory/resets/main_followup.md).
+
+Three things in it were not what I expected. The correct trainer hovers a lot: about 65% of
+its late episodes run to the 1,000-step limit. At leak 0.5 that goes up to about 90%. And at leak 0.5 and 0.9
+the final policy, run without sampling, lands about as well as the correct trainer's (257.7
+and 254.7 against 258.7), even though the return during training is much lower. So an
+in-between leak seems to hold the agent in the hovering stage for longer, not to stop it
+learning to land.
+
+My reading, which I have not tested, is about time-outs. In the bug's own form a time-out
+leaks too, so hovering to the limit also collects part of a fresh start's value, and the
+pressure to end early that I predicted from point 1 is weaker than I assumed. The last row
+fits that: when only real endings leak, late episodes last 195 steps and almost none reach
+the limit. I do not know why leak 0.5 hovers more than leak 0.
+
+One passed prediction is not independent evidence. I predicted that CartPole would also fail
+to learn at leak 1 when only real endings leak. No CartPole episode at leak 1 gets near the
+time limit, so in all 20 seeds those were the same runs as the ones with every ending
+leaking. The prediction said beforehand that this could happen.
+
+**Limits of this study**
+
+It covers three small benchmarks with discrete actions, full observations and one set of PPO
+hyperparameters each. DeepRacer has no dial: I have not run it at an in-between leak or with
+the two parts separated.
+
+"The trace part is harmless" means I could not measure a difference. On LunarLander the
+interval for trace-only minus correct is about 50 points either way.
+
+The theory is about which policy is best. It predicted the constant-reward results and the
+switch point in the two-action task, and it did not predict LunarLander's behaviour at the
+in-between leaks.
+
+The tag is mine and sits in this repository, as with the 605 runs. The 600 runs were made on
+Linux, on Georgia Tech's PACE cluster, so their leak-0 runs are not digit-for-digit the same
+as runs made on my laptop. Every comparison here is between runs from the same machine type
+and library versions, and the analysis refuses to score a mix.
+
 ## What I predicted and what happened
+
+The reset study above has its own predictions and they are listed there. This section is
+about the 605 runs.
 
 I wrote these down, with the rules for judging them, in
 [`protocol/protocol.yaml`](../protocol/protocol.yaml) and tagged that commit `prereg-v8` before
@@ -193,10 +426,12 @@ original trainer had to stay stuck in 4 of 5 runs, and it did in 2. I had measur
 a 300K-step run. Over 700K steps, two runs drifted out of it by themselves. By my own rule, every
 DeepRacer comparison is then a description of what happened, not a test.
 
-The bug result rests on one setting with five runs, plus a second-environment check that I
-planned after the fact. The effect is large, it shows up in every run, and the arithmetic of
-the bug gives a reason for it. It is still not a confirmed test, and the bug has not been put
-into the CartPole, Acrobot or LunarLander runs at all.
+The DeepRacer bug result rests on one setting with five runs, plus a second-environment check
+that I planned after the fact. The effect is large, it shows up in every run, and the
+arithmetic of the bug gives a reason for it. It is still not a confirmed test. The study on
+CartPole, Acrobot and LunarLander was planned in advance and does confirm that the bug hurts
+there, but it is a different trainer on different tasks. It says nothing direct about how
+much of the DeepRacer stall the bug explains.
 
 The stall as I first saw it was not reproduced. That run was 300K steps with a higher learning
 rate. In the 700K runs here, setting C stayed flat in two runs, rose a little in a third and
@@ -221,9 +456,10 @@ and the way I tested it.
 
 ## How the experiments were set up
 
-There are three groups of runs, and all of them share the same PPO core. The benchmark runs
+The 605 runs are in three groups, and all of them share the same PPO core. The benchmark runs
 use the published settings for each environment, which differ in details such as value
-clipping.
+clipping. The study of the bug on the benchmarks came later and is set up separately. It is
+described in [its own section](#the-bug-on-standard-benchmarks).
 
 The small racing environment (360 runs: 18 settings, 20 runs each; three settings repeat
 another one and reproduce it exactly, so 300 runs are distinct) is a minimal driving task
